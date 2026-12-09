@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { getDashboard } from "@/lib/data";
-import { currentMonth, dateLabel, formatMoney, isValidMonth, monthLabel } from "@/lib/format";
+import { currentMonth, dateLabel, formatCompact, formatMoney, isValidMonth, monthLabel } from "@/lib/format";
 import { MonthPicker } from "@/components/month-picker";
 import { MonthlyChart } from "@/components/monthly-chart";
 import { BreakdownList } from "@/components/breakdown";
@@ -19,8 +19,18 @@ function Change({ now, prev, goodWhenUp }: { now: number; prev: number; goodWhen
         <Icon size={14} />
         {Math.abs(pct).toFixed(0)}%
       </span>
-      oldingi oyga nisbatan
+      o&apos;tgan oyga nisbatan
     </span>
+  );
+}
+
+function MoneyValue({ value }: { value: number }) {
+  const [num] = formatMoney(value).split(" so'm");
+  return (
+    <div className="tabular mt-2 text-2xl font-semibold tracking-tight whitespace-nowrap xl:text-xl 2xl:text-2xl">
+      {num}
+      <span className="ml-1 text-sm font-normal text-zinc-500">so&apos;m</span>
+    </div>
   );
 }
 
@@ -31,7 +41,7 @@ function Stat({ label, value, children, dot }: { label: string; value: number; c
         {dot && <span className={`h-2 w-2 rounded-full ${dot}`} />}
         {label}
       </div>
-      <div className="tabular mt-2 text-2xl font-semibold tracking-tight">{formatMoney(value)}</div>
+      <MoneyValue value={value} />
       <div className="mt-2 min-h-4">{children}</div>
     </div>
   );
@@ -53,7 +63,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         <MonthPicker month={month} basePath="/" />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <Stat label="Oylik kirim" value={d.income} dot="bg-income">
           <Change now={d.income} prev={d.prevIncome} goodWhenUp />
         </Stat>
@@ -66,8 +76,17 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           </span>
         </Stat>
         <Stat label="Kassa qoldig'i" value={d.balance}>
-          <span className="text-xs text-zinc-500">{monthLabel(month)} oxiriga, jami</span>
+          <span className="text-xs text-zinc-500">Oy oxiriga, qarzlar bilan</span>
         </Stat>
+        <Link href="/qarzlar" className="card block p-5 transition hover:border-zinc-300">
+          <div className="text-sm text-zinc-500">Qolgan qarz</div>
+          <MoneyValue value={d.debtOutstanding} />
+          <div className="mt-2 text-xs text-zinc-500">
+            {d.debtBorrowed > 0 || d.debtRepaid > 0
+              ? `Bu oy: ${formatCompact(d.debtBorrowed)} olindi, ${formatCompact(d.debtRepaid)} qaytarildi`
+              : "Bu oy qarz harakati yo'q"}
+          </div>
+        </Link>
       </div>
 
       <section className="card p-5">

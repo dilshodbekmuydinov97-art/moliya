@@ -6,7 +6,7 @@ export type Kind = "income" | "expense";
 
 export type Category = { id: number; name: string; kind: Kind; used: number };
 export type PaymentType = { id: number; name: string; used: number };
-export type UserRow = { id: number; name: string; username: string; created_at: string };
+export type UserRow = { id: number; name: string; username: string; created_at: string; debts: number };
 
 export type Transaction = {
   id: number;
@@ -44,7 +44,8 @@ export async function listPaymentTypes(): Promise<PaymentType[]> {
 export async function listUsers(): Promise<UserRow[]> {
   const sql = await db();
   return sql<UserRow[]>`
-    SELECT id, name, username, to_char(created_at AT TIME ZONE 'Asia/Tashkent', 'YYYY-MM-DD') AS created_at
+    SELECT id, name, username, to_char(created_at AT TIME ZONE 'Asia/Tashkent', 'YYYY-MM-DD') AS created_at,
+      (SELECT count(*)::int FROM debts d WHERE d.borrower_id = users.id) AS debts
     FROM users ORDER BY id`;
 }
 
@@ -88,6 +89,9 @@ export type DashboardData = {
   prevIncome: number;
   prevExpense: number;
   balance: number;
+  debtOutstanding: number;
+  debtBorrowed: number;
+  debtRepaid: number;
   incomeCount: number;
   expenseCount: number;
   monthly: { month: string; income: number; expense: number }[];
@@ -103,7 +107,7 @@ export async function getDashboard(month: string): Promise<DashboardData> {
   const prev = monthRange(shiftMonth(month, -1));
   const firstOf12 = monthRange(shiftMonth(month, -11)).start;
 
-  const [totals, prevTotals, balanceRows, monthlyRows, incomeByCategory, expenseByCategory, byPaymentType, recent] =
+  const [totals, prevTotals, balanceRows, monthlyRows, incomeByCategory, expenseByCategory, byPaymentType, recent, debt] =
     await Promise.all([
       sql<{ income: number; expense: number; income_count: number; expense_count: number }[]>`
         SELECT
@@ -152,6 +156,7 @@ export async function getDashboard(month: string): Promise<DashboardData> {
         LEFT JOIN users u ON u.id = t.user_id
         WHERE t.date >= ${start} AND t.date < ${end}
         ORDER BY t.date DESC, t.id DESC LIMIT 6`,
+      getDebtSummary(month),
     ]);
 
   // 12 oyni to'liq to'ldirish (bo'sh oylar 0 bilan)
@@ -169,11 +174,67 @@ export async function getDashboard(month: string): Promise<DashboardData> {
     expenseCount: totals[0].expense_count,
     prevIncome: prevTotals[0].income,
     prevExpense: prevTotals[0].expense,
-    balance: balanceRows[0].balance,
+    // Kassadagi pul = kirim − chiqim + olingan qarz − qaytarilgan qarz
+    balance: balanceRows[0].balance + debt.outstanding,
+    debtOutstanding: debt.outstanding,
+    debtBorrowed: debt.borrowed,
+    debtRepaid: debt.repaid,
     monthly,
     incomeByCategory,
     expenseByCategory,
     byPaymentType,
     recent,
   };
+}
+
+/* ---------------- Qarzlar ---------------- */
+
+export type DebtPayment = { id: number; amount: number; date: string; note: string; user_name: string | null };
+
+export type Debt = {
+  id: number;
+  lender: string;
+  borrower_id: number;
+  borrower: string;
+  amount: number;
+  paid: number;
+  remaining: number;
+  date: string;
+  due_date: string | null;
+  note: string;
+  created_by_name: string | null;
+  payments: DebtPayment[];
+};
+
+export async function listDebts(): Promise<Debt[]> {
+  const sql = await db();
+  const debts = await sql<Omit<Debt, "payments">[]>`
+    SELECT d.id, d.lender, d.borrower_id, b.name AS borrower, d.amount::float8 AS amount,
+      coalesce(p.paid, 0)::float8 AS paid, (d.amount - coalesce(p.paid, 0))::float8 AS remaining,
+      to_char(d.date, 'YYYY-MM-DD') AS date, to_char(d.due_date, 'YYYY-MM-DD') AS due_date,
+      d.note, c.name AS created_by_name
+    FROM debts d
+    JOIN users b ON b.id = d.borrower_id
+    LEFT JOIN users c ON c.id = d.created_by
+    LEFT JOIN (SELECT debt_id, sum(amount) AS paid FROM debt_payments GROUP BY debt_id) p ON p.debt_id = d.id
+    ORDER BY (d.amount - coalesce(p.paid, 0)) = 0, d.date DESC, d.id DESC`;
+  const payments = await sql<(DebtPayment & { debt_id: number })[]>`
+    SELECT dp.id, dp.debt_id, dp.amount::float8 AS amount, to_char(dp.date, 'YYYY-MM-DD') AS date, dp.note,
+      u.name AS user_name
+    FROM debt_payments dp LEFT JOIN users u ON u.id = dp.created_by
+    ORDER BY dp.date, dp.id`;
+  return debts.map((d) => ({ ...d, payments: payments.filter((p) => p.debt_id === d.id) }));
+}
+
+/** Oy oxiriga qadar qaytarilmagan qarz va oy ichidagi qarz harakati. */
+export async function getDebtSummary(month: string) {
+  const sql = await db();
+  const { start, end } = monthRange(month);
+  const [row] = await sql<{ outstanding: number; borrowed: number; repaid: number }[]>`
+    SELECT
+      (coalesce((SELECT sum(amount) FROM debts WHERE date < ${end}), 0)
+        - coalesce((SELECT sum(amount) FROM debt_payments WHERE date < ${end}), 0))::float8 AS outstanding,
+      coalesce((SELECT sum(amount) FROM debts WHERE date >= ${start} AND date < ${end}), 0)::float8 AS borrowed,
+      coalesce((SELECT sum(amount) FROM debt_payments WHERE date >= ${start} AND date < ${end}), 0)::float8 AS repaid`;
+  return row;
 }

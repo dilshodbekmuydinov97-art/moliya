@@ -69,6 +69,30 @@ async function createSchema(sql: postgres.TransactionSql) {
     )`;
   await sql`CREATE INDEX IF NOT EXISTS transactions_date_idx ON transactions (date)`;
 
+  // Qarzlar: kimdandir olingan qarz (foydalanuvchilardan birining nomidan) va uning qaytarilishi
+  await sql`
+    CREATE TABLE IF NOT EXISTS debts (
+      id SERIAL PRIMARY KEY,
+      lender TEXT NOT NULL,
+      borrower_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+      amount BIGINT NOT NULL CHECK (amount > 0),
+      date DATE NOT NULL,
+      due_date DATE,
+      note TEXT NOT NULL,
+      created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )`;
+  await sql`
+    CREATE TABLE IF NOT EXISTS debt_payments (
+      id SERIAL PRIMARY KEY,
+      debt_id INTEGER NOT NULL REFERENCES debts(id) ON DELETE CASCADE,
+      amount BIGINT NOT NULL CHECK (amount > 0),
+      date DATE NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )`;
+
   const [{ count: catCount }] = await sql<{ count: number }[]>`
     SELECT count(*)::int AS count FROM categories`;
   if (catCount === 0) {

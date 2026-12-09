@@ -108,7 +108,10 @@ export default async function SettingsPage() {
                   </div>
                   <div className="text-xs text-zinc-500">@{u.username} · {dateLabel(u.created_at)} dan</div>
                 </div>
-                {u.id !== me.id && (
+                {u.id !== me.id && u.debts > 0 && (
+                  <span className="text-xs text-zinc-400" title="Nomida qarz bor foydalanuvchini o'chirib bo'lmaydi">Nomida qarz bor</span>
+                )}
+                {u.id !== me.id && u.debts === 0 && (
                   <ConfirmDelete
                     action={deleteUserAction}
                     id={u.id}

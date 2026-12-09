@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
+import { formatMoney } from "@/lib/format";
 import { createSession, destroySession, hasAnyUser, requireUser } from "@/lib/auth";
 
 export type FormState = { error?: string; ok?: string } | undefined;
@@ -218,6 +219,9 @@ export async function deleteUserAction(fd: FormData) {
   const id = Number(fd.get("id"));
   if (!Number.isInteger(id) || id === me.id) return;
   const sql = await db();
+  // Nomida qarz bor foydalanuvchini o'chirib bo'lmaydi
+  const [hasDebt] = await sql`SELECT 1 FROM debts WHERE borrower_id = ${id} LIMIT 1`;
+  if (hasDebt) return;
   await sql`DELETE FROM users WHERE id = ${id}`;
   refreshAll();
 }
@@ -233,4 +237,84 @@ export async function changePasswordAction(_: FormState, fd: FormData): Promise<
   const hash = await bcrypt.hash(next, 10);
   await sql`UPDATE users SET password_hash = ${hash} WHERE id = ${me.id}`;
   return { ok: "Parol yangilandi." };
+}
+
+/* ---------------- Qarzlar ---------------- */
+
+export async function addDebtAction(_: FormState, fd: FormData): Promise<FormState> {
+  const me = await requireUser();
+  const lender = str(fd, "lender");
+  const borrowerId = Number(str(fd, "borrower_id"));
+  const amount = parseAmount(str(fd, "amount"));
+  const date = str(fd, "date");
+  const dueDate = str(fd, "due_date");
+  const note = str(fd, "note");
+
+  if (!lender) return { error: "Qarz kimdan olinganini yozing." };
+  if (lender.length > 100) return { error: "Ism juda uzun." };
+  if (!Number.isInteger(borrowerId) || borrowerId <= 0) return { error: "Qarz kimning nomidan olinayotganini tanlang." };
+  if (!amount) return { error: "Summani to'g'ri kiriting." };
+  if (!isValidDate(date)) return { error: "Sanani to'g'ri kiriting." };
+  if (dueDate && !isValidDate(dueDate)) return { error: "Qaytarish muddatini to'g'ri kiriting." };
+  if (dueDate && dueDate < date) return { error: "Qaytarish muddati qarz olingan sanadan oldin bo'lishi mumkin emas." };
+  if (!note) return { error: "Izoh yozish majburiy." };
+  if (note.length > 1000) return { error: "Izoh juda uzun (1000 belgigacha)." };
+
+  const sql = await db();
+  const [u] = await sql`SELECT 1 FROM users WHERE id = ${borrowerId}`;
+  if (!u) return { error: "Tanlangan foydalanuvchi topilmadi." };
+  await sql`
+    INSERT INTO debts (lender, borrower_id, amount, date, due_date, note, created_by)
+    VALUES (${lender}, ${borrowerId}, ${amount}, ${date}, ${dueDate || null}, ${note}, ${me.id})`;
+  refreshAll();
+  return { ok: "Qarz yozib qo'yildi." };
+}
+
+export async function addDebtPaymentAction(_: FormState, fd: FormData): Promise<FormState> {
+  const me = await requireUser();
+  const debtId = Number(str(fd, "debt_id"));
+  const amount = parseAmount(str(fd, "amount"));
+  const date = str(fd, "date");
+  const note = str(fd, "note");
+  if (!Number.isInteger(debtId)) return { error: "Qarz topilmadi." };
+  if (!amount) return { error: "Summani to'g'ri kiriting." };
+  if (!isValidDate(date)) return { error: "Sanani to'g'ri kiriting." };
+  if (note.length > 1000) return { error: "Izoh juda uzun." };
+
+  const sql = await db();
+  const result = await sql.begin(async (tx) => {
+    const [d] = await tx<{ remaining: number; date: string }[]>`
+      SELECT (d.amount - coalesce((SELECT sum(amount) FROM debt_payments WHERE debt_id = d.id), 0))::float8 AS remaining,
+        to_char(d.date, 'YYYY-MM-DD') AS date
+      FROM debts d WHERE d.id = ${debtId} FOR UPDATE`;
+    if (!d) return { error: "Qarz topilmadi." };
+    if (d.remaining <= 0) return { error: "Bu qarz to'liq qaytarilgan." };
+    if (amount > d.remaining)
+      return { error: `Qaytarilayotgan summa qolgan qarzdan (${formatMoney(d.remaining)}) ko'p.` };
+    if (date < d.date) return { error: "Qaytarish sanasi qarz olingan sanadan oldin bo'lishi mumkin emas." };
+    await tx`
+      INSERT INTO debt_payments (debt_id, amount, date, note, created_by)
+      VALUES (${debtId}, ${amount}, ${date}, ${note}, ${me.id})`;
+    return { ok: amount === d.remaining ? "Qarz to'liq qaytarildi." : "Qaytarilgan summa yozildi." };
+  });
+  if (result.ok) refreshAll();
+  return result;
+}
+
+export async function deleteDebtAction(fd: FormData) {
+  await requireUser();
+  const id = Number(fd.get("id"));
+  if (!Number.isInteger(id)) return;
+  const sql = await db();
+  await sql`DELETE FROM debts WHERE id = ${id}`;
+  refreshAll();
+}
+
+export async function deleteDebtPaymentAction(fd: FormData) {
+  await requireUser();
+  const id = Number(fd.get("id"));
+  if (!Number.isInteger(id)) return;
+  const sql = await db();
+  await sql`DELETE FROM debt_payments WHERE id = ${id}`;
+  refreshAll();
 }
