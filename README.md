@@ -1,36 +1,32 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Moliya tizim
 
-## Getting Started
+Jamoaning kirim va chiqimlarini yuritish uchun platforma.
 
-First, run the development server:
+- **Dashboard**: oylik kirim, chiqim, sof foyda, kassa qoldig'i, so'nggi 12 oy grafigi, kirim va chiqim yo'nalishlari, to'lov usullari bo'yicha hisobot
+- **Kassa**: kundalik kirim va chiqimlarni izoh bilan kiritish, tahrirlash, o'chirish, oy va tur bo'yicha filtrlash
+- **Sozlamalar**: kirim, chiqim va tranzaksiya turlarini qo'shish yoki olib tashlash, foydalanuvchilarni boshqarish, parolni o'zgartirish
+
+Texnologiyalar: Next.js 16, Tailwind CSS, PostgreSQL. Jadvallar birinchi ishga tushishda avtomatik yaratiladi.
+
+## Vercel'ga joylash
+
+1. **Kodni GitHub'ga yuklang** (yangi private repo oching).
+2. **vercel.com** saytiga GitHub orqali kiring va **Add New → Project** tugmasini bosib, shu repo'ni tanlang.
+3. Deploy'dan oldin **Environment Variables** bo'limiga quyidagini qo'shing:
+   - `AUTH_SECRET`: uzun tasodifiy matn. Uni https://generate-secret.vercel.app/32 orqali olish mumkin.
+4. **Deploy** tugmasini bosing. Birinchi deploy ma'lumotlar bazasi yo'qligi sababli ochilmasligi mumkin, bu normal holat.
+5. **Ma'lumotlar bazasini ulang:** loyiha sahifasida **Storage → Create Database → Neon (Postgres)** ni tanlang va bepul tarifni oling. Vercel `DATABASE_URL` ni avtomatik qo'shadi.
+6. **Deployments → ⋯ → Redeploy** tugmasini bosing.
+7. Saytni oching. Birinchi kirishda **"Birinchi sozlash"** sahifasi chiqadi, u yerda o'zingizga akkaunt yaratasiz. Sherigingizni keyin **Sozlamalar → Foydalanuvchilar** bo'limidan qo'shasiz.
+
+> Eslatma: Vercel'ning bepul (Hobby) tarifi shaxsiy va notijorat foydalanish uchun mo'ljallangan.
+
+## O'z kompyuteringizda ishga tushirish
 
 ```bash
+npm install
+cp .env.example .env.local   # ichidagi qiymatlarni to'ldiring
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Keyin brauzerda http://localhost:3000 manzilini oching.

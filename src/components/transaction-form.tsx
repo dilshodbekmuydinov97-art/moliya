@@ -1,0 +1,152 @@
+"use client";
+
+import { useState } from "react";
+import type { FormState } from "@/app/actions";
+import { useActionForm } from "./use-action-form";
+
+type Option = { id: number; name: string };
+type Cat = Option & { kind: "income" | "expense" };
+
+export type TxInitial = {
+  id: number;
+  kind: "income" | "expense";
+  amount: number;
+  category_id: number;
+  payment_type_id: number;
+  date: string;
+  note: string;
+};
+
+const fmt = (digits: string) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+
+export function TransactionForm({
+  action,
+  categories,
+  paymentTypes,
+  today,
+  initial,
+  onCancelHref,
+}: {
+  action: (s: FormState, fd: FormData) => Promise<FormState>;
+  categories: Cat[];
+  paymentTypes: Option[];
+  today: string;
+  initial?: TxInitial;
+  onCancelHref?: string;
+}) {
+  const { state, pending, formProps } = useActionForm(action);
+  const [kind, setKind] = useState<"income" | "expense">(initial?.kind ?? "income");
+  const cats = categories.filter((c) => c.kind === kind);
+
+  return (
+    <form {...formProps} className="space-y-4">
+      {initial && <input type="hidden" name="id" value={initial.id} />}
+      <input type="hidden" name="kind" value={kind} />
+
+      <div className="grid grid-cols-2 gap-1 rounded-lg bg-zinc-100 p-1" role="radiogroup" aria-label="Turi">
+        {(["income", "expense"] as const).map((k) => (
+          <button
+            key={k}
+            type="button"
+            role="radio"
+            aria-checked={kind === k}
+            onClick={() => setKind(k)}
+            className={`flex items-center justify-center gap-2 rounded-md py-2 text-sm font-medium transition ${
+              kind === k ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500 hover:text-zinc-800"
+            }`}
+          >
+            <span className={`h-2 w-2 rounded-full ${k === "income" ? "bg-income" : "bg-expense"}`} />
+            {k === "income" ? "Kirim" : "Chiqim"}
+          </button>
+        ))}
+      </div>
+
+      <div>
+        <label htmlFor="amount" className="label">Summa (so&apos;m)</label>
+        <input
+          id="amount"
+          name="amount"
+          inputMode="numeric"
+          autoComplete="off"
+          required
+          placeholder="0"
+          defaultValue={initial ? fmt(String(initial.amount)) : ""}
+          onInput={(e) => {
+            const el = e.currentTarget;
+            el.value = fmt(el.value.replace(/[^\d]/g, "").replace(/^0+/, ""));
+          }}
+          className="input tabular text-lg font-semibold"
+        />
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label htmlFor="category_id" className="label">{kind === "income" ? "Kirim turi" : "Chiqim turi"}</label>
+          <select
+            key={kind}
+            id="category_id"
+            name="category_id"
+            required
+            defaultValue={initial && initial.kind === kind ? initial.category_id : ""}
+            className="input"
+          >
+            <option value="" disabled>Tanlang…</option>
+            {cats.map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="payment_type_id" className="label">To&apos;lov usuli</label>
+          <select
+            id="payment_type_id"
+            name="payment_type_id"
+            required
+            defaultValue={initial?.payment_type_id ?? paymentTypes[0]?.id ?? ""}
+            className="input"
+          >
+            {paymentTypes.map((p) => (
+              <option key={p.id} value={p.id}>{p.name}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div>
+        <label htmlFor="date" className="label">Sana</label>
+        <input id="date" name="date" type="date" required defaultValue={initial?.date ?? today} max="2100-12-31" className="input" />
+      </div>
+
+      <div>
+        <label htmlFor="note" className="label">Izoh</label>
+        <textarea
+          id="note"
+          name="note"
+          required
+          rows={3}
+          maxLength={1000}
+          defaultValue={initial?.note}
+          placeholder="Masalan: Mijozdan oldindan to'lov"
+          className="input resize-none"
+        />
+      </div>
+
+      {cats.length === 0 && (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          Avval Sozlamalar bo&apos;limida {kind === "income" ? "kirim" : "chiqim"} turini qo&apos;shing.
+        </p>
+      )}
+      {state?.error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{state.error}</p>}
+      {state?.ok && <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{state.ok}</p>}
+
+      <div className="flex gap-2">
+        <button type="submit" disabled={pending || cats.length === 0} className="btn-primary flex-1 py-2.5">
+          {pending ? "Saqlanmoqda…" : initial ? "O'zgarishlarni saqlash" : kind === "income" ? "Kirimni saqlash" : "Chiqimni saqlash"}
+        </button>
+        {onCancelHref && (
+          <a href={onCancelHref} className="btn-ghost py-2.5">Bekor qilish</a>
+        )}
+      </div>
+    </form>
+  );
+}

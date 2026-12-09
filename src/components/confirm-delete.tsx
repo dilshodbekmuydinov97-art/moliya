@@ -1,0 +1,35 @@
+"use client";
+
+import { Trash2 } from "lucide-react";
+
+/** O'chirishdan oldin tasdiq so'raydigan kichik tugma. */
+export function ConfirmDelete({
+  action,
+  id,
+  message,
+  label = "O'chirish",
+}: {
+  action: (fd: FormData) => Promise<void>;
+  id: number;
+  message: string;
+  label?: string;
+}) {
+  return (
+    <form
+      action={action}
+      onSubmit={(e) => {
+        if (!confirm(message)) e.preventDefault();
+      }}
+    >
+      <input type="hidden" name="id" value={id} />
+      <button
+        type="submit"
+        title={label}
+        aria-label={label}
+        className="rounded-md p-1.5 text-zinc-400 transition hover:bg-red-50 hover:text-red-600"
+      >
+        <Trash2 size={16} />
+      </button>
+    </form>
+  );
+}

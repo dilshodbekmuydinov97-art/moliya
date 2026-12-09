@@ -1,0 +1,236 @@
+"use server";
+
+import bcrypt from "bcryptjs";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { db } from "@/lib/db";
+import { createSession, destroySession, hasAnyUser, requireUser } from "@/lib/auth";
+
+export type FormState = { error?: string; ok?: string } | undefined;
+
+function str(fd: FormData, key: string) {
+  return String(fd.get(key) ?? "").trim();
+}
+
+function parseAmount(raw: string): number | null {
+  const digits = raw.replace(/[^\d]/g, "");
+  if (!digits) return null;
+  const n = Number(digits);
+  if (!Number.isSafeInteger(n) || n <= 0) return null;
+  return n;
+}
+
+function isValidDate(d: string) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d));
+}
+
+function refreshAll() {
+  revalidatePath("/", "layout");
+}
+
+/* ---------------- Kirish / chiqish ---------------- */
+
+export async function setupAction(_: FormState, fd: FormData): Promise<FormState> {
+  if (await hasAnyUser()) return { error: "Tizimda foydalanuvchi allaqachon mavjud. Kirish sahifasidan foydalaning." };
+  const name = str(fd, "name");
+  const username = str(fd, "username").toLowerCase();
+  const password = String(fd.get("password") ?? "");
+  const err = validateUser(name, username, password);
+  if (err) return { error: err };
+  const sql = await db();
+  const hash = await bcrypt.hash(password, 10);
+  const [user] = await sql<{ id: number }[]>`
+    INSERT INTO users (name, username, password_hash) VALUES (${name}, ${username}, ${hash})
+    ON CONFLICT (username) DO NOTHING RETURNING id`;
+  if (!user) return { error: "Bu login band." };
+  await createSession(user.id);
+  redirect("/");
+}
+
+export async function loginAction(_: FormState, fd: FormData): Promise<FormState> {
+  const username = str(fd, "username").toLowerCase();
+  const password = String(fd.get("password") ?? "");
+  if (!username || !password) return { error: "Login va parolni kiriting." };
+  const sql = await db();
+  const [user] = await sql<{ id: number; password_hash: string }[]>`
+    SELECT id, password_hash FROM users WHERE username = ${username}`;
+  const ok = user && (await bcrypt.compare(password, user.password_hash));
+  if (!ok) return { error: "Login yoki parol noto'g'ri." };
+  await createSession(user.id);
+  redirect("/");
+}
+
+export async function logoutAction() {
+  await destroySession();
+  redirect("/login");
+}
+
+/* ---------------- Tranzaksiyalar (kassa) ---------------- */
+
+async function readTransaction(fd: FormData) {
+  const kind = str(fd, "kind");
+  const amount = parseAmount(str(fd, "amount"));
+  const categoryId = Number(str(fd, "category_id"));
+  const paymentTypeId = Number(str(fd, "payment_type_id"));
+  const date = str(fd, "date");
+  const note = str(fd, "note");
+
+  if (kind !== "income" && kind !== "expense") return { error: "Kirim yoki chiqimni tanlang." } as const;
+  if (!amount) return { error: "Summani to'g'ri kiriting." } as const;
+  if (!Number.isInteger(categoryId) || categoryId <= 0) return { error: "Turini tanlang." } as const;
+  if (!Number.isInteger(paymentTypeId) || paymentTypeId <= 0) return { error: "To'lov usulini tanlang." } as const;
+  if (!isValidDate(date)) return { error: "Sanani to'g'ri kiriting." } as const;
+  if (!note) return { error: "Izoh yozish majburiy." } as const;
+  if (note.length > 1000) return { error: "Izoh juda uzun (1000 belgigacha)." } as const;
+
+  const sql = await db();
+  const [cat] = await sql<{ kind: string }[]>`
+    SELECT kind FROM categories WHERE id = ${categoryId}`;
+  if (!cat || cat.kind !== kind) return { error: "Tanlangan tur mos emas." } as const;
+  const [pt] = await sql`SELECT 1 FROM payment_types WHERE id = ${paymentTypeId}`;
+  if (!pt) return { error: "Tanlangan to'lov usuli topilmadi." } as const;
+
+  return { data: { kind, amount, categoryId, paymentTypeId, date, note } } as const;
+}
+
+export async function createTransactionAction(_: FormState, fd: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const r = await readTransaction(fd);
+  if ("error" in r) return { error: r.error };
+  const t = r.data;
+  const sql = await db();
+  await sql`
+    INSERT INTO transactions (kind, amount, category_id, payment_type_id, date, note, user_id)
+    VALUES (${t.kind}, ${t.amount}, ${t.categoryId}, ${t.paymentTypeId}, ${t.date}, ${t.note}, ${user.id})`;
+  refreshAll();
+  return { ok: t.kind === "income" ? "Kirim saqlandi." : "Chiqim saqlandi." };
+}
+
+export async function updateTransactionAction(_: FormState, fd: FormData): Promise<FormState> {
+  await requireUser();
+  const id = Number(str(fd, "id"));
+  if (!Number.isInteger(id)) return { error: "Yozuv topilmadi." };
+  const r = await readTransaction(fd);
+  if ("error" in r) return { error: r.error };
+  const t = r.data;
+  const sql = await db();
+  await sql`
+    UPDATE transactions SET kind = ${t.kind}, amount = ${t.amount}, category_id = ${t.categoryId},
+      payment_type_id = ${t.paymentTypeId}, date = ${t.date}, note = ${t.note}
+    WHERE id = ${id}`;
+  refreshAll();
+  redirect(`/kassa?oy=${t.date.slice(0, 7)}`);
+}
+
+export async function deleteTransactionAction(fd: FormData) {
+  await requireUser();
+  const id = Number(fd.get("id"));
+  if (!Number.isInteger(id)) return;
+  const sql = await db();
+  await sql`DELETE FROM transactions WHERE id = ${id}`;
+  refreshAll();
+}
+
+/* ---------------- Sozlamalar: turlar ---------------- */
+
+export async function addCategoryAction(_: FormState, fd: FormData): Promise<FormState> {
+  await requireUser();
+  const name = str(fd, "name");
+  const kind = str(fd, "kind");
+  if (kind !== "income" && kind !== "expense") return { error: "Noto'g'ri tur." };
+  if (!name) return { error: "Nomini kiriting." };
+  if (name.length > 60) return { error: "Nomi juda uzun." };
+  const sql = await db();
+  const [dup] = await sql`
+    SELECT 1 FROM categories WHERE lower(name) = lower(${name}) AND kind = ${kind} AND NOT archived`;
+  if (dup) return { error: "Bunday nom allaqachon bor." };
+  await sql`INSERT INTO categories (name, kind) VALUES (${name}, ${kind})`;
+  refreshAll();
+  return { ok: "Qo'shildi." };
+}
+
+/** Ishlatilgan tur arxivlanadi (eski yozuvlar saqlanib qoladi), ishlatilmagani o'chiriladi. */
+export async function deleteCategoryAction(fd: FormData) {
+  await requireUser();
+  const id = Number(fd.get("id"));
+  if (!Number.isInteger(id)) return;
+  const sql = await db();
+  const [used] = await sql`SELECT 1 FROM transactions WHERE category_id = ${id} LIMIT 1`;
+  if (used) await sql`UPDATE categories SET archived = true WHERE id = ${id}`;
+  else await sql`DELETE FROM categories WHERE id = ${id}`;
+  refreshAll();
+}
+
+export async function addPaymentTypeAction(_: FormState, fd: FormData): Promise<FormState> {
+  await requireUser();
+  const name = str(fd, "name");
+  if (!name) return { error: "Nomini kiriting." };
+  if (name.length > 60) return { error: "Nomi juda uzun." };
+  const sql = await db();
+  const [dup] = await sql`
+    SELECT 1 FROM payment_types WHERE lower(name) = lower(${name}) AND NOT archived`;
+  if (dup) return { error: "Bunday nom allaqachon bor." };
+  await sql`INSERT INTO payment_types (name) VALUES (${name})`;
+  refreshAll();
+  return { ok: "Qo'shildi." };
+}
+
+export async function deletePaymentTypeAction(fd: FormData) {
+  await requireUser();
+  const id = Number(fd.get("id"));
+  if (!Number.isInteger(id)) return;
+  const sql = await db();
+  const [used] = await sql`SELECT 1 FROM transactions WHERE payment_type_id = ${id} LIMIT 1`;
+  if (used) await sql`UPDATE payment_types SET archived = true WHERE id = ${id}`;
+  else await sql`DELETE FROM payment_types WHERE id = ${id}`;
+  refreshAll();
+}
+
+/* ---------------- Sozlamalar: foydalanuvchilar ---------------- */
+
+function validateUser(name: string, username: string, password: string): string | null {
+  if (!name) return "Ismni kiriting.";
+  if (!/^[a-z0-9_.]{3,30}$/.test(username))
+    return "Login 3–30 belgidan iborat bo'lsin: lotin harflari, raqam, _ yoki .";
+  if (password.length < 6) return "Parol kamida 6 belgidan iborat bo'lsin.";
+  return null;
+}
+
+export async function addUserAction(_: FormState, fd: FormData): Promise<FormState> {
+  await requireUser();
+  const name = str(fd, "name");
+  const username = str(fd, "username").toLowerCase();
+  const password = String(fd.get("password") ?? "");
+  const err = validateUser(name, username, password);
+  if (err) return { error: err };
+  const sql = await db();
+  const hash = await bcrypt.hash(password, 10);
+  const rows = await sql`
+    INSERT INTO users (name, username, password_hash) VALUES (${name}, ${username}, ${hash})
+    ON CONFLICT (username) DO NOTHING RETURNING id`;
+  if (rows.length === 0) return { error: "Bu login band." };
+  refreshAll();
+  return { ok: `${name} qo'shildi.` };
+}
+
+export async function deleteUserAction(fd: FormData) {
+  const me = await requireUser();
+  const id = Number(fd.get("id"));
+  if (!Number.isInteger(id) || id === me.id) return;
+  const sql = await db();
+  await sql`DELETE FROM users WHERE id = ${id}`;
+  refreshAll();
+}
+
+export async function changePasswordAction(_: FormState, fd: FormData): Promise<FormState> {
+  const me = await requireUser();
+  const current = String(fd.get("current") ?? "");
+  const next = String(fd.get("next") ?? "");
+  if (next.length < 6) return { error: "Yangi parol kamida 6 belgidan iborat bo'lsin." };
+  const sql = await db();
+  const [u] = await sql<{ password_hash: string }[]>`SELECT password_hash FROM users WHERE id = ${me.id}`;
+  if (!u || !(await bcrypt.compare(current, u.password_hash))) return { error: "Joriy parol noto'g'ri." };
+  const hash = await bcrypt.hash(next, 10);
+  await sql`UPDATE users SET password_hash = ${hash} WHERE id = ${me.id}`;
+  return { ok: "Parol yangilandi." };
+}

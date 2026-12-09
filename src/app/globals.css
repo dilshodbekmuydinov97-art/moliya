@@ -1,26 +1,46 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-inter);
+  --color-income: #257de0;
+  --color-income-ink: #1b64be;
+  --color-expense: #f47230;
+  --color-expense-ink: #b84a12;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+:root {
+  color-scheme: light;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: #f6f7f9;
+  color: #191919;
+}
+
+@utility card {
+  @apply rounded-xl border border-zinc-200 bg-white;
+}
+
+@utility input {
+  @apply w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10;
+}
+
+@utility label {
+  @apply mb-1.5 block text-sm font-medium text-zinc-700;
+}
+
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-60;
+}
+
+@utility btn-primary {
+  @apply btn bg-zinc-900 text-white hover:bg-zinc-700;
+}
+
+@utility btn-ghost {
+  @apply btn border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50;
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
 }
