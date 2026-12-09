@@ -13,95 +13,95 @@ const NAV = [
   { href: "/sozlamalar", label: "Sozlamalar", icon: Settings },
 ];
 
+function Logo({ small = false }: { small?: boolean }) {
+  return (
+    <div
+      className={`flex shrink-0 items-center justify-center bg-gradient-to-br from-emerald-400 to-teal-500 font-extrabold text-white ${
+        small ? "h-8 w-8 rounded-lg text-sm" : "h-10 w-10 rounded-xl text-lg"
+      }`}
+    >
+      M
+    </div>
+  );
+}
+
 export function Sidebar({ userName }: { userName: string }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
-
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
 
-  const nav = (
-    <nav className="flex flex-1 flex-col gap-1">
-      {NAV.map(({ href, label, icon: Icon }) => (
-        <Link
-          key={href}
-          href={href}
-          onClick={() => setOpen(false)}
-          className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
-            isActive(href) ? "bg-zinc-900 text-white" : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
-          }`}
-        >
-          <Icon size={18} strokeWidth={1.75} />
-          {label}
-        </Link>
-      ))}
-    </nav>
-  );
-
-  const footer = (
-    <div className="border-t border-zinc-200 pt-4">
-      <div className="flex items-center gap-3 px-1">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-200 text-sm font-semibold text-zinc-700">
+  const content = (
+    <>
+      <div className="mb-10 flex items-center gap-3 px-1">
+        <Logo />
+        <div>
+          <div className="font-bold text-white">Moliya tizim</div>
+          <div className="text-xs text-slate-400">Jamoa hisobi</div>
+        </div>
+      </div>
+      <nav className="flex flex-1 flex-col gap-1.5">
+        {NAV.map(({ href, label, icon: Icon }) => (
+          <Link
+            key={href}
+            href={href}
+            onClick={() => setOpen(false)}
+            className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition ${
+              isActive(href) ? "bg-white/10 text-white" : "text-slate-400 hover:bg-white/5 hover:text-white"
+            }`}
+          >
+            <Icon size={18} strokeWidth={1.8} />
+            {label}
+          </Link>
+        ))}
+      </nav>
+      <div className="flex items-center gap-3 border-t border-white/10 px-1 pt-5">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 text-sm font-bold text-white">
           {userName.slice(0, 1).toUpperCase()}
         </div>
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{userName}</span>
+        <span className="min-w-0 flex-1 truncate text-sm font-semibold text-white">{userName}</span>
         <form action={logoutAction}>
           <button
             type="submit"
             title="Chiqish"
             aria-label="Chiqish"
-            className="rounded-md p-1.5 text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900"
+            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white"
           >
             <LogOut size={17} />
           </button>
         </form>
       </div>
-    </div>
-  );
-
-  const brand = (
-    <div className="mb-6 flex items-center gap-2.5 px-1">
-      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-900 text-sm font-bold text-white">M</div>
-      <span className="font-semibold">Moliya tizim</span>
-    </div>
+    </>
   );
 
   return (
     <>
-      {/* Mobil yuqori panel */}
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-zinc-200 bg-white px-4 py-3 lg:hidden">
-        <div className="flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-zinc-900 text-xs font-bold text-white">M</div>
-          <span className="font-semibold">Moliya tizim</span>
+      <header className="sticky top-0 z-30 flex items-center justify-between bg-navy px-4 py-3 text-white lg:hidden">
+        <div className="flex items-center gap-2.5">
+          <Logo small />
+          <span className="font-bold">Moliya tizim</span>
         </div>
-        <button onClick={() => setOpen(true)} aria-label="Menyuni ochish" className="rounded-md p-1.5 hover:bg-zinc-100">
+        <button onClick={() => setOpen(true)} aria-label="Menyuni ochish" className="rounded-lg p-1.5 hover:bg-white/10">
           <Menu size={22} />
         </button>
       </header>
 
       {open && (
         <div className="fixed inset-0 z-40 lg:hidden">
-          <div className="absolute inset-0 bg-black/30" onClick={() => setOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 flex w-64 flex-col bg-white p-4">
+          <div className="absolute inset-0 bg-slate-900/40" onClick={() => setOpen(false)} />
+          <aside className="absolute inset-y-0 left-0 flex w-64 flex-col bg-navy p-5">
             <button
               onClick={() => setOpen(false)}
               aria-label="Yopish"
-              className="absolute top-4 right-4 rounded-md p-1 hover:bg-zinc-100"
+              className="absolute top-5 right-4 rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
             >
               <X size={20} />
             </button>
-            {brand}
-            {nav}
-            {footer}
+            {content}
           </aside>
         </div>
       )}
 
-      {/* Kompyuter uchun yon panel */}
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-zinc-200 bg-white p-4 lg:flex">
-        {brand}
-        {nav}
-        {footer}
-      </aside>
+      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col bg-navy p-5 lg:flex">{content}</aside>
     </>
   );
 }

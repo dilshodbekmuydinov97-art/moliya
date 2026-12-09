@@ -26,7 +26,7 @@ export function ConfirmDelete({
         type="submit"
         title={label}
         aria-label={label}
-        className="rounded-md p-1.5 text-zinc-400 transition hover:bg-red-50 hover:text-red-600"
+        className="rounded-md p-1.5 text-slate-400 transition hover:bg-red-50 hover:text-red-600"
       >
         <Trash2 size={16} />
       </button>

@@ -21,10 +21,10 @@ export default async function EditTransactionPage({ params }: { params: Promise<
   const back = `/kassa?oy=${tx.date.slice(0, 7)}`;
   return (
     <div className="max-w-lg space-y-6">
-      <Link href={back} className="inline-flex items-center gap-1.5 text-sm text-zinc-500 hover:text-zinc-900">
+      <Link href={back} className="inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-900">
         <ArrowLeft size={16} /> Kassaga qaytish
       </Link>
-      <h1 className="text-2xl font-semibold tracking-tight">Yozuvni tahrirlash</h1>
+      <h1 className="text-3xl font-extrabold tracking-tight">Yozuvni tahrirlash</h1>
       <section className="card p-5">
         <TransactionForm
           action={updateTransactionAction}

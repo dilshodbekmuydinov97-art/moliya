@@ -40,7 +40,7 @@ export function DebtForm({ users, meId, today }: { users: { id: number; name: st
           <input id="debt_date" name="date" type="date" required defaultValue={today} className="input" />
         </div>
         <div>
-          <label htmlFor="due_date" className="label">Qaytarish muddati <span className="font-normal text-zinc-400">(ixtiyoriy)</span></label>
+          <label htmlFor="due_date" className="label">Qaytarish muddati <span className="font-normal text-slate-400">(ixtiyoriy)</span></label>
           <input id="due_date" name="due_date" type="date" className="input" />
         </div>
       </div>
@@ -68,7 +68,7 @@ export function RepayForm({ debtId, remaining, today }: { debtId: number; remain
     );
 
   return (
-    <form {...formProps} className="w-full space-y-3 rounded-lg border border-zinc-200 bg-zinc-50 p-3">
+    <form {...formProps} className="w-full space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
       <input type="hidden" name="debt_id" value={debtId} />
       <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
         <div>

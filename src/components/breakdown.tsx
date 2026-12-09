@@ -10,7 +10,7 @@ export function BreakdownList({
   tone: "income" | "expense";
   empty: string;
 }) {
-  if (items.length === 0) return <p className="py-8 text-center text-sm text-zinc-400">{empty}</p>;
+  if (items.length === 0) return <p className="py-8 text-center text-sm text-slate-400">{empty}</p>;
   const sum = items.reduce((a, b) => a + b.total, 0);
   const max = items[0].total;
   return (
@@ -20,13 +20,13 @@ export function BreakdownList({
         return (
           <li key={it.name} title={`${it.name}: ${formatMoney(it.total)} · ${it.count} ta yozuv`}>
             <div className="mb-1.5 flex items-baseline justify-between gap-3 text-sm">
-              <span className="truncate text-zinc-700">{it.name}</span>
+              <span className="truncate text-slate-700">{it.name}</span>
               <span className="tabular shrink-0 font-medium">
                 {formatMoney(it.total)}
-                <span className="ml-2 inline-block w-11 text-right font-normal text-zinc-500">{pct.toFixed(0)}%</span>
+                <span className="ml-2 inline-block w-11 text-right font-normal text-slate-500">{pct.toFixed(0)}%</span>
               </span>
             </div>
-            <div className="h-2 rounded-full bg-zinc-100">
+            <div className="h-2 rounded-full bg-slate-100">
               <div
                 className={`h-2 rounded-full ${tone === "income" ? "bg-income" : "bg-expense"}`}
                 style={{ width: `${Math.max((it.total / max) * 100, 2)}%` }}

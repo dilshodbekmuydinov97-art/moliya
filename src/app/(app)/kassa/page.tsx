@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import Link from "next/link";
 import { Suspense } from "react";
 import { Pencil } from "lucide-react";
@@ -41,14 +42,11 @@ export default async function KassaPage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Kassa</h1>
-        <p className="mt-1 text-sm text-zinc-500">Kundalik kirim va chiqimlarni kiriting.</p>
-      </div>
+      <PageHeader title="Kassa" description="Kundalik kirim va chiqimlarni kiriting." />
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
         <section className="card p-5 lg:sticky lg:top-8">
-          <h2 className="mb-4 font-semibold">Yangi yozuv</h2>
+          <h2 className="mb-4 font-bold">Yangi yozuv</h2>
           <TransactionForm
             action={createTransactionAction}
             categories={categories}
@@ -67,21 +65,21 @@ export default async function KassaPage({ searchParams }: { searchParams: Promis
 
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="card flex items-baseline justify-between px-4 py-3 sm:block">
-              <div className="text-xs text-zinc-500">Kirim</div>
-              <div className="tabular mt-0.5 font-semibold text-income-ink">{formatMoney(income)}</div>
+              <div className="text-xs text-slate-500">Kirim</div>
+              <div className="tabular mt-0.5 text-lg font-extrabold text-income-ink">{formatMoney(income)}</div>
             </div>
             <div className="card flex items-baseline justify-between px-4 py-3 sm:block">
-              <div className="text-xs text-zinc-500">Chiqim</div>
-              <div className="tabular mt-0.5 font-semibold text-expense-ink">{formatMoney(expense)}</div>
+              <div className="text-xs text-slate-500">Chiqim</div>
+              <div className="tabular mt-0.5 text-lg font-extrabold text-expense-ink">{formatMoney(expense)}</div>
             </div>
             <div className="card flex items-baseline justify-between px-4 py-3 sm:block">
-              <div className="text-xs text-zinc-500">Farq</div>
-              <div className="tabular mt-0.5 font-semibold">{formatMoney(income - expense)}</div>
+              <div className="text-xs text-slate-500">Farq</div>
+              <div className="tabular mt-0.5 font-bold">{formatMoney(income - expense)}</div>
             </div>
           </div>
 
           {txs.length === 0 ? (
-            <div className="card px-6 py-14 text-center text-sm text-zinc-400">Bu davrda yozuv topilmadi.</div>
+            <div className="card px-6 py-14 text-center text-sm text-slate-400">Bu davrda yozuv topilmadi.</div>
           ) : (
             <div className="space-y-4">
               {[...days.entries()].map(([date, list]) => {
@@ -89,21 +87,21 @@ export default async function KassaPage({ searchParams }: { searchParams: Promis
                 const dayOut = list.filter((t) => t.kind === "expense").reduce((a, t) => a + t.amount, 0);
                 return (
                   <div key={date} className="card overflow-hidden">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 bg-zinc-50/70 px-4 py-2.5 text-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-4 py-2.5 text-sm">
                       <span className="font-medium">{dateLabel(date)}</span>
-                      <span className="tabular flex gap-4 text-xs text-zinc-500">
+                      <span className="tabular flex gap-4 text-xs text-slate-500">
                         {dayIn > 0 && <span>Kirim: <b className="font-medium text-income-ink">{formatMoney(dayIn)}</b></span>}
                         {dayOut > 0 && <span>Chiqim: <b className="font-medium text-expense-ink">{formatMoney(dayOut)}</b></span>}
                       </span>
                     </div>
-                    <ul className="divide-y divide-zinc-100">
+                    <ul className="divide-y divide-slate-100">
                       {list.map((t) => (
                         <li key={t.id} className="flex flex-col gap-1.5 px-4 py-3 sm:flex-row sm:items-start sm:gap-3">
                           <div className="flex min-w-0 flex-1 items-start gap-3">
                           <div className="shrink-0 pt-0.5"><KindBadge kind={t.kind} /></div>
                           <div className="min-w-0 flex-1">
                             <p className="text-sm break-words whitespace-pre-line">{t.note}</p>
-                            <p className="mt-0.5 text-xs text-zinc-500">
+                            <p className="mt-0.5 text-xs text-slate-500">
                               {t.category} · {t.payment_type}
                               {t.user_name && <> · {t.user_name}</>}
                             </p>
@@ -115,7 +113,7 @@ export default async function KassaPage({ searchParams }: { searchParams: Promis
                               href={`/kassa/${t.id}`}
                               title="Tahrirlash"
                               aria-label="Tahrirlash"
-                              className="rounded-md p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-900"
+                              className="rounded-md p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-900"
                             >
                               <Pencil size={15} />
                             </Link>

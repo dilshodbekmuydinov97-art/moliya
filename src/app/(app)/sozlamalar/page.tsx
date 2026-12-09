@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { listCategories, listPaymentTypes, listUsers, type Category } from "@/lib/data";
 import { requireUser } from "@/lib/auth";
 import { dateLabel } from "@/lib/format";
@@ -16,8 +17,8 @@ import { ConfirmDelete } from "@/components/confirm-delete";
 function Section({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
   return (
     <section className="card p-5">
-      <h2 className="font-semibold">{title}</h2>
-      <p className="mt-0.5 mb-4 text-sm text-zinc-500">{description}</p>
+      <h2 className="font-bold">{title}</h2>
+      <p className="mt-0.5 mb-4 text-sm text-slate-500">{description}</p>
       {children}
     </section>
   );
@@ -36,13 +37,13 @@ function deleteMessage(name: string, used: number) {
 function CategoryList({ items, kind }: { items: Category[]; kind: "income" | "expense" }) {
   return (
     <>
-      <ul className="mb-4 divide-y divide-zinc-100 rounded-lg border border-zinc-200">
-        {items.length === 0 && <li className="px-3 py-3 text-sm text-zinc-400">Hali tur qo&apos;shilmagan</li>}
+      <ul className="mb-4 divide-y divide-slate-100 rounded-lg border border-slate-200">
+        {items.length === 0 && <li className="px-3 py-3 text-sm text-slate-400">Hali tur qo&apos;shilmagan</li>}
         {items.map((c) => (
           <li key={c.id} className="flex items-center gap-3 px-3 py-2">
             <span className={`h-2 w-2 rounded-full ${kind === "income" ? "bg-income" : "bg-expense"}`} />
             <span className="flex-1 text-sm">{c.name}</span>
-            <span className="text-xs text-zinc-400">{usedHint(c.used)}</span>
+            <span className="text-xs text-slate-400">{usedHint(c.used)}</span>
             <ConfirmDelete action={deleteCategoryAction} id={c.id} message={deleteMessage(c.name, c.used)} />
           </li>
         ))}
@@ -64,10 +65,7 @@ export default async function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Sozlamalar</h1>
-        <p className="mt-1 text-sm text-zinc-500">Kirim, chiqim va tranzaksiya turlari hamda foydalanuvchilar.</p>
-      </div>
+      <PageHeader title="Sozlamalar" description="Kirim, chiqim va tranzaksiya turlari hamda foydalanuvchilar." />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Section title="Kirim turlari" description="Pul qaysi yo'nalishlardan kirishi (masalan: Sotuv, Xizmatlar).">
@@ -80,12 +78,12 @@ export default async function SettingsPage() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Section title="Tranzaksiya turlari" description="To'lov qanday amalga oshirilgani (masalan: Naqd, Plastik karta).">
-          <ul className="mb-4 divide-y divide-zinc-100 rounded-lg border border-zinc-200">
-            {paymentTypes.length === 0 && <li className="px-3 py-3 text-sm text-zinc-400">Hali tur qo&apos;shilmagan</li>}
+          <ul className="mb-4 divide-y divide-slate-100 rounded-lg border border-slate-200">
+            {paymentTypes.length === 0 && <li className="px-3 py-3 text-sm text-slate-400">Hali tur qo&apos;shilmagan</li>}
             {paymentTypes.map((p) => (
               <li key={p.id} className="flex items-center gap-3 px-3 py-2">
                 <span className="flex-1 text-sm">{p.name}</span>
-                <span className="text-xs text-zinc-400">{usedHint(p.used)}</span>
+                <span className="text-xs text-slate-400">{usedHint(p.used)}</span>
                 {paymentTypes.length > 1 && (
                   <ConfirmDelete action={deletePaymentTypeAction} id={p.id} message={deleteMessage(p.name, p.used)} />
                 )}
@@ -96,20 +94,20 @@ export default async function SettingsPage() {
         </Section>
 
         <Section title="Foydalanuvchilar" description="Tizimga kira oladigan odamlar. Har biri o'z login va paroli bilan kiradi.">
-          <ul className="mb-4 divide-y divide-zinc-100 rounded-lg border border-zinc-200">
+          <ul className="mb-4 divide-y divide-slate-100 rounded-lg border border-slate-200">
             {users.map((u) => (
               <li key={u.id} className="flex items-center gap-3 px-3 py-2.5">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-sm font-semibold text-zinc-600">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-sm font-semibold text-slate-600">
                   {u.name.slice(0, 1).toUpperCase()}
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-medium">
-                    {u.name} {u.id === me.id && <span className="font-normal text-zinc-400">(siz)</span>}
+                    {u.name} {u.id === me.id && <span className="font-normal text-slate-400">(siz)</span>}
                   </div>
-                  <div className="text-xs text-zinc-500">@{u.username} · {dateLabel(u.created_at)} dan</div>
+                  <div className="text-xs text-slate-500">@{u.username} · {dateLabel(u.created_at)} dan</div>
                 </div>
                 {u.id !== me.id && u.debts > 0 && (
-                  <span className="text-xs text-zinc-400" title="Nomida qarz bor foydalanuvchini o'chirib bo'lmaydi">Nomida qarz bor</span>
+                  <span className="text-xs text-slate-400" title="Nomida qarz bor foydalanuvchini o'chirib bo'lmaydi">Nomida qarz bor</span>
                 )}
                 {u.id !== me.id && u.debts === 0 && (
                   <ConfirmDelete
@@ -121,7 +119,7 @@ export default async function SettingsPage() {
               </li>
             ))}
           </ul>
-          <h3 className="mb-2 text-sm font-medium text-zinc-700">Yangi foydalanuvchi qo&apos;shish</h3>
+          <h3 className="mb-2 text-sm font-medium text-slate-700">Yangi foydalanuvchi qo&apos;shish</h3>
           <InlineForm
             action={addUserAction}
             stack

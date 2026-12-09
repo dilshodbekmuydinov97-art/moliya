@@ -43,7 +43,7 @@ export function TransactionForm({
       {initial && <input type="hidden" name="id" value={initial.id} />}
       <input type="hidden" name="kind" value={kind} />
 
-      <div className="grid grid-cols-2 gap-1 rounded-lg bg-zinc-100 p-1" role="radiogroup" aria-label="Turi">
+      <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1" role="radiogroup" aria-label="Turi">
         {(["income", "expense"] as const).map((k) => (
           <button
             key={k}
@@ -52,7 +52,7 @@ export function TransactionForm({
             aria-checked={kind === k}
             onClick={() => setKind(k)}
             className={`flex items-center justify-center gap-2 rounded-md py-2 text-sm font-medium transition ${
-              kind === k ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500 hover:text-zinc-800"
+              kind === k ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"
             }`}
           >
             <span className={`h-2 w-2 rounded-full ${k === "income" ? "bg-income" : "bg-expense"}`} />

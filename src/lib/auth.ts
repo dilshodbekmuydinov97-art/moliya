@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { SignJWT, jwtVerify } from "jose";
@@ -39,7 +40,7 @@ export async function destroySession() {
 }
 
 /** Joriy foydalanuvchi (bazada hali mavjud bo'lsa), aks holda null. */
-export async function getCurrentUser(): Promise<SessionUser | null> {
+export const getCurrentUser = cache(async function getCurrentUser(): Promise<SessionUser | null> {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
   let uid: number;
@@ -54,7 +55,7 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
   const [user] = await sql<SessionUser[]>`
     SELECT id, name, username FROM users WHERE id = ${uid}`;
   return user ?? null;
-}
+});
 
 export async function requireUser(): Promise<SessionUser> {
   const user = await getCurrentUser();

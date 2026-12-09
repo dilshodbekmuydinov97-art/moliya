@@ -48,7 +48,7 @@ export function FilterBar({ categories, paymentTypes }: { categories: (Option & 
             if (oy) q.set("oy", oy);
             router.push(`${pathname}?${q.toString()}`);
           }}
-          className="text-sm text-zinc-500 hover:text-zinc-900"
+          className="text-sm text-slate-500 hover:text-slate-900"
         >
           Tozalash
         </button>

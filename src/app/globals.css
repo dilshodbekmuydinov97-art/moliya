@@ -1,11 +1,14 @@
 @import "tailwindcss";
 
 @theme inline {
-  --font-sans: var(--font-inter);
-  --color-income: #257de0;
-  --color-income-ink: #1b64be;
-  --color-expense: #f47230;
-  --color-expense-ink: #b84a12;
+  --font-sans: var(--font-manrope);
+  --color-navy: #0b1437;
+  --color-navy-2: #16245c;
+  --color-navy-3: #1e3a8a;
+  --color-income: #10b981;
+  --color-income-ink: #047857;
+  --color-expense: #e11d48;
+  --color-expense-ink: #be123c;
 }
 
 :root {
@@ -13,32 +16,32 @@
 }
 
 body {
-  background: #f6f7f9;
-  color: #191919;
+  background: #f1f5f9;
+  color: #0f172a;
 }
 
 @utility card {
-  @apply rounded-xl border border-zinc-200 bg-white;
+  @apply rounded-2xl bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_1px_8px_rgba(15,23,42,0.04)];
 }
 
 @utility input {
-  @apply w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10;
+  @apply w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-navy-3 focus:ring-4 focus:ring-blue-900/10;
 }
 
 @utility label {
-  @apply mb-1.5 block text-sm font-medium text-zinc-700;
+  @apply mb-1.5 block text-sm font-semibold text-slate-700;
 }
 
 @utility btn {
-  @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-60;
+  @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60;
 }
 
 @utility btn-primary {
-  @apply btn bg-zinc-900 text-white hover:bg-zinc-700;
+  @apply btn bg-navy text-white shadow-sm hover:bg-navy-2;
 }
 
 @utility btn-ghost {
-  @apply btn border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50;
+  @apply btn border border-slate-200 bg-white text-slate-700 hover:bg-slate-50;
 }
 
 @utility tabular {

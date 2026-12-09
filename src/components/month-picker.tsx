@@ -4,32 +4,29 @@ import { currentMonth, monthLabel, shiftMonth } from "@/lib/format";
 
 /** Oy tanlagich: ‹ Dekabr 2026 › */
 export function MonthPicker({ month, basePath, params = {} }: { month: string; basePath: string; params?: Record<string, string> }) {
-  const href = (m: string) => {
-    const q = new URLSearchParams({ ...params, oy: m });
-    return `${basePath}?${q.toString()}`;
-  };
+  const href = (m: string) => `${basePath}?${new URLSearchParams({ ...params, oy: m }).toString()}`;
   const isCurrent = month === currentMonth();
   return (
-    <div className="flex items-center gap-2">
-      <div className="flex items-center rounded-lg border border-zinc-300 bg-white">
-        <Link href={href(shiftMonth(month, -1))} aria-label="Oldingi oy" className="rounded-l-lg p-2 text-zinc-600 hover:bg-zinc-50">
+    <div className="flex items-center gap-3">
+      {!isCurrent && (
+        <Link href={href(currentMonth())} className="text-sm font-semibold text-slate-500 hover:text-navy">
+          Joriy oy
+        </Link>
+      )}
+      <div className="card flex items-center p-1">
+        <Link href={href(shiftMonth(month, -1))} aria-label="Oldingi oy" className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-navy">
           <ChevronLeft size={16} />
         </Link>
-        <span className="min-w-32 border-x border-zinc-200 px-3 py-1.5 text-center text-sm font-medium">{monthLabel(month)}</span>
+        <span className="min-w-32 px-2 text-center text-sm font-bold">{monthLabel(month)}</span>
         <Link
           href={href(shiftMonth(month, 1))}
           aria-label="Keyingi oy"
-          className={`rounded-r-lg p-2 text-zinc-600 hover:bg-zinc-50 ${isCurrent ? "pointer-events-none opacity-30" : ""}`}
           aria-disabled={isCurrent}
+          className={`rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-navy ${isCurrent ? "pointer-events-none opacity-30" : ""}`}
         >
           <ChevronRight size={16} />
         </Link>
       </div>
-      {!isCurrent && (
-        <Link href={href(currentMonth())} className="text-sm text-zinc-500 underline-offset-2 hover:text-zinc-900 hover:underline">
-          Joriy oy
-        </Link>
-      )}
     </div>
   );
 }

@@ -47,17 +47,29 @@ export function AuthForm({
 
 export function AuthShell({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
   return (
-    <main className="flex min-h-screen items-center justify-center px-4 py-12">
-      <div className="w-full max-w-sm">
-        <div className="mb-8 flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-zinc-900 text-sm font-bold text-white">
-            M
-          </div>
-          <span className="text-lg font-semibold">Moliya tizim</span>
+    <main className="grid min-h-screen lg:grid-cols-2">
+      <div className="relative hidden overflow-hidden bg-gradient-to-br from-navy via-navy-2 to-navy-3 p-12 text-white lg:flex lg:flex-col">
+        <div className="pointer-events-none absolute -top-24 -right-24 h-96 w-96 rounded-full bg-white/10" />
+        <div className="pointer-events-none absolute -bottom-32 left-10 h-80 w-80 rounded-full bg-white/5" />
+        <div className="relative flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-teal-500 text-lg font-extrabold">M</div>
+          <span className="text-lg font-bold">Moliya tizim</span>
         </div>
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        <p className="mt-1 mb-6 text-sm text-zinc-500">{subtitle}</p>
-        <div className="card p-6">{children}</div>
+        <div className="relative mt-auto max-w-md">
+          <h2 className="text-4xl leading-tight font-extrabold tracking-tight">Jamoangiz moliyasi bir joyda.</h2>
+          <p className="mt-4 text-blue-200">Kirim, chiqim va qarzlarni yuriting, oylik natijalarni bir qarashda ko&apos;ring.</p>
+        </div>
+      </div>
+      <div className="flex items-center justify-center px-4 py-12">
+        <div className="w-full max-w-sm">
+          <div className="mb-8 flex items-center gap-2.5 lg:hidden">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-teal-500 font-extrabold text-white">M</div>
+            <span className="text-lg font-bold">Moliya tizim</span>
+          </div>
+          <h1 className="text-3xl font-extrabold tracking-tight">{title}</h1>
+          <p className="mt-2 mb-6 text-sm text-slate-500">{subtitle}</p>
+          <div className="card p-6">{children}</div>
+        </div>
       </div>
     </main>
   );
