@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
-import { getTransaction, listCategories, listPaymentTypes } from "@/lib/data";
+import { getTransaction, listCashboxes, listCategories, listPaymentTypes, listUsers } from "@/lib/data";
 import { todayISO } from "@/lib/format";
 import { updateTransactionAction } from "@/app/actions";
 import { TransactionForm } from "@/components/transaction-form";
@@ -10,7 +10,14 @@ export default async function EditTransactionPage({ params }: { params: Promise<
   const { id } = await params;
   const tx = Number.isInteger(Number(id)) ? await getTransaction(Number(id)) : null;
   if (!tx) notFound();
-  const [categories, paymentTypes] = await Promise.all([listCategories(), listPaymentTypes()]);
+  const [categories, paymentTypes, boxes, users] = await Promise.all([
+    listCategories(),
+    listPaymentTypes(),
+    listCashboxes(),
+    listUsers(),
+  ]);
+  const cashboxes = boxes.map((k) => ({ id: k.id, name: k.name }));
+  if (!cashboxes.some((k) => k.id === tx.cashbox_id)) cashboxes.push({ id: tx.cashbox_id, name: tx.cashbox });
 
   // Arxivlangan tur bo'lsa ham tanlovda ko'rinib tursin
   if (!categories.some((c) => c.id === tx.category_id))
@@ -32,6 +39,8 @@ export default async function EditTransactionPage({ params }: { params: Promise<
           paymentTypes={paymentTypes}
           today={todayISO()}
           initial={tx}
+          cashboxes={cashboxes}
+          people={users.map((u) => u.name)}
           onCancelHref={back}
         />
       </section>

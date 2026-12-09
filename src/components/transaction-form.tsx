@@ -15,6 +15,8 @@ export type TxInitial = {
   payment_type_id: number;
   date: string;
   note: string;
+  cashbox_id: number;
+  counterparty: string;
 };
 
 const fmt = (digits: string) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
@@ -26,6 +28,12 @@ export function TransactionForm({
   today,
   initial,
   onCancelHref,
+  cashboxes,
+  people = [],
+  defaultKind = "income",
+  defaultCashboxId,
+  onSuccess,
+  onCancel,
 }: {
   action: (s: FormState, fd: FormData) => Promise<FormState>;
   categories: Cat[];
@@ -33,9 +41,15 @@ export function TransactionForm({
   today: string;
   initial?: TxInitial;
   onCancelHref?: string;
+  cashboxes: Option[];
+  people?: string[];
+  defaultKind?: "income" | "expense";
+  defaultCashboxId?: number;
+  onSuccess?: () => void;
+  onCancel?: () => void;
 }) {
-  const { state, pending, formProps } = useActionForm(action);
-  const [kind, setKind] = useState<"income" | "expense">(initial?.kind ?? "income");
+  const { state, pending, formProps } = useActionForm(action, { onSuccess });
+  const [kind, setKind] = useState<"income" | "expense">(initial?.kind ?? defaultKind);
   const cats = categories.filter((c) => c.kind === kind);
 
   return (
@@ -112,9 +126,46 @@ export function TransactionForm({
         </div>
       </div>
 
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label htmlFor="cashbox_id" className="label">Kassa</label>
+          <select
+            id="cashbox_id"
+            name="cashbox_id"
+            required
+            defaultValue={initial?.cashbox_id ?? defaultCashboxId ?? cashboxes[0]?.id ?? ""}
+            className="input"
+          >
+            {cashboxes.map((k) => (
+              <option key={k.id} value={k.id}>{k.name}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="date" className="label">Sana</label>
+          <input id="date" name="date" type="date" required defaultValue={initial?.date ?? today} max="2100-12-31" className="input" />
+        </div>
+      </div>
+
       <div>
-        <label htmlFor="date" className="label">Sana</label>
-        <input id="date" name="date" type="date" required defaultValue={initial?.date ?? today} max="2100-12-31" className="input" />
+        <label htmlFor="counterparty" className="label">
+          Kim <span className="font-normal text-slate-400">(ixtiyoriy)</span>
+        </label>
+        <input
+          id="counterparty"
+          name="counterparty"
+          list="people-list"
+          maxLength={100}
+          autoComplete="off"
+          defaultValue={initial?.counterparty}
+          placeholder={kind === "income" ? "Masalan: mijoz ismi" : "Masalan: Muhammadqodir"}
+          className="input"
+        />
+        <datalist id="people-list">
+          {people.map((p) => (
+            <option key={p} value={p} />
+          ))}
+        </datalist>
       </div>
 
       <div>
@@ -145,6 +196,9 @@ export function TransactionForm({
         </button>
         {onCancelHref && (
           <a href={onCancelHref} className="btn-ghost py-2.5">Bekor qilish</a>
+        )}
+        {onCancel && (
+          <button type="button" onClick={onCancel} className="btn-ghost py-2.5">Bekor qilish</button>
         )}
       </div>
     </form>

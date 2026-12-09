@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { formatMoney } from "@/lib/format";
 import { createSession, destroySession, hasAnyUser, requireUser } from "@/lib/auth";
+import { listCashboxes } from "@/lib/data";
 
 export type FormState = { error?: string; ok?: string } | undefined;
 
@@ -75,8 +76,12 @@ async function readTransaction(fd: FormData) {
   const paymentTypeId = Number(str(fd, "payment_type_id"));
   const date = str(fd, "date");
   const note = str(fd, "note");
+  const cashboxId = Number(str(fd, "cashbox_id"));
+  const counterparty = str(fd, "counterparty");
 
   if (kind !== "income" && kind !== "expense") return { error: "Kirim yoki chiqimni tanlang." } as const;
+  if (!Number.isInteger(cashboxId) || cashboxId <= 0) return { error: "Kassani tanlang." } as const;
+  if (counterparty.length > 100) return { error: "\"Kim\" maydoni juda uzun." } as const;
   if (!amount) return { error: "Summani to'g'ri kiriting." } as const;
   if (!Number.isInteger(categoryId) || categoryId <= 0) return { error: "Turini tanlang." } as const;
   if (!Number.isInteger(paymentTypeId) || paymentTypeId <= 0) return { error: "To'lov usulini tanlang." } as const;
@@ -90,8 +95,9 @@ async function readTransaction(fd: FormData) {
   if (!cat || cat.kind !== kind) return { error: "Tanlangan tur mos emas." } as const;
   const [pt] = await sql`SELECT 1 FROM payment_types WHERE id = ${paymentTypeId}`;
   if (!pt) return { error: "Tanlangan to'lov usuli topilmadi." } as const;
+  if (!(await cashboxExists(cashboxId))) return { error: "Tanlangan kassa topilmadi." } as const;
 
-  return { data: { kind, amount, categoryId, paymentTypeId, date, note } } as const;
+  return { data: { kind, amount, categoryId, paymentTypeId, date, note, cashboxId, counterparty } } as const;
 }
 
 export async function createTransactionAction(_: FormState, fd: FormData): Promise<FormState> {
@@ -101,8 +107,9 @@ export async function createTransactionAction(_: FormState, fd: FormData): Promi
   const t = r.data;
   const sql = await db();
   await sql`
-    INSERT INTO transactions (kind, amount, category_id, payment_type_id, date, note, user_id)
-    VALUES (${t.kind}, ${t.amount}, ${t.categoryId}, ${t.paymentTypeId}, ${t.date}, ${t.note}, ${user.id})`;
+    INSERT INTO transactions (kind, amount, category_id, payment_type_id, date, note, user_id, cashbox_id, counterparty)
+    VALUES (${t.kind}, ${t.amount}, ${t.categoryId}, ${t.paymentTypeId}, ${t.date}, ${t.note}, ${user.id},
+      ${t.cashboxId}, ${t.counterparty})`;
   refreshAll();
   return { ok: t.kind === "income" ? "Kirim saqlandi." : "Chiqim saqlandi." };
 }
@@ -117,7 +124,8 @@ export async function updateTransactionAction(_: FormState, fd: FormData): Promi
   const sql = await db();
   await sql`
     UPDATE transactions SET kind = ${t.kind}, amount = ${t.amount}, category_id = ${t.categoryId},
-      payment_type_id = ${t.paymentTypeId}, date = ${t.date}, note = ${t.note}
+      payment_type_id = ${t.paymentTypeId}, date = ${t.date}, note = ${t.note},
+      cashbox_id = ${t.cashboxId}, counterparty = ${t.counterparty}
     WHERE id = ${id}`;
   refreshAll();
   redirect(`/kassa?oy=${t.date.slice(0, 7)}`);
@@ -129,6 +137,93 @@ export async function deleteTransactionAction(fd: FormData) {
   if (!Number.isInteger(id)) return;
   const sql = await db();
   await sql`DELETE FROM transactions WHERE id = ${id}`;
+  refreshAll();
+}
+
+async function cashboxExists(id: number) {
+  const sql = await db();
+  const [row] = await sql`SELECT 1 FROM cashboxes WHERE id = ${id}`;
+  return Boolean(row);
+}
+
+/* ---------------- Kassalar va ko'chirish ---------------- */
+
+export async function createTransferAction(_: FormState, fd: FormData): Promise<FormState> {
+  const me = await requireUser();
+  const fromId = Number(str(fd, "from_id"));
+  const toId = Number(str(fd, "to_id"));
+  const amount = parseAmount(str(fd, "amount"));
+  const date = str(fd, "date");
+  const note = str(fd, "note");
+  if (!Number.isInteger(fromId) || !Number.isInteger(toId) || fromId <= 0 || toId <= 0)
+    return { error: "Qaysi kassadan qaysi kassaga ekanini tanlang." };
+  if (fromId === toId) return { error: "Bir kassaning o'ziga ko'chirib bo'lmaydi." };
+  if (!amount) return { error: "Summani to'g'ri kiriting." };
+  if (!isValidDate(date)) return { error: "Sanani to'g'ri kiriting." };
+  if (note.length > 1000) return { error: "Izoh juda uzun." };
+  if (!(await cashboxExists(fromId)) || !(await cashboxExists(toId))) return { error: "Kassa topilmadi." };
+  const sql = await db();
+  await sql`
+    INSERT INTO cash_transfers (from_id, to_id, amount, date, note, created_by)
+    VALUES (${fromId}, ${toId}, ${amount}, ${date}, ${note}, ${me.id})`;
+  refreshAll();
+  return { ok: "Pul ko'chirildi." };
+}
+
+export async function deleteTransferAction(fd: FormData) {
+  await requireUser();
+  const id = Number(fd.get("id"));
+  if (!Number.isInteger(id)) return;
+  const sql = await db();
+  await sql`DELETE FROM cash_transfers WHERE id = ${id}`;
+  refreshAll();
+}
+
+export async function addCashboxAction(_: FormState, fd: FormData): Promise<FormState> {
+  await requireUser();
+  const name = str(fd, "name");
+  const ownerId = Number(str(fd, "owner_id")) || null;
+  if (!name) return { error: "Kassa nomini kiriting." };
+  if (name.length > 60) return { error: "Nomi juda uzun." };
+  const sql = await db();
+  const [dup] = await sql`SELECT 1 FROM cashboxes WHERE lower(name) = lower(${name}) AND NOT archived`;
+  if (dup) return { error: "Bunday kassa allaqachon bor." };
+  if (ownerId) {
+    const [u] = await sql`SELECT 1 FROM users WHERE id = ${ownerId}`;
+    if (!u) return { error: "Kassir topilmadi." };
+  }
+  await sql`INSERT INTO cashboxes (name, owner_id) VALUES (${name}, ${ownerId})`;
+  refreshAll();
+  return { ok: "Kassa qo'shildi." };
+}
+
+export async function updateCashboxAction(_: FormState, fd: FormData): Promise<FormState> {
+  await requireUser();
+  const id = Number(str(fd, "id"));
+  const name = str(fd, "name");
+  const ownerId = Number(str(fd, "owner_id")) || null;
+  if (!Number.isInteger(id)) return { error: "Kassa topilmadi." };
+  if (!name) return { error: "Kassa nomini kiriting." };
+  if (name.length > 60) return { error: "Nomi juda uzun." };
+  const sql = await db();
+  await sql`UPDATE cashboxes SET name = ${name}, owner_id = ${ownerId} WHERE id = ${id}`;
+  refreshAll();
+  return { ok: "Saqlandi." };
+}
+
+/** Ishlatilmagan kassa o'chiriladi; ishlatilgani faqat qoldig'i 0 bo'lsa arxivlanadi. */
+export async function deleteCashboxAction(fd: FormData) {
+  await requireUser();
+  const id = Number(fd.get("id"));
+  if (!Number.isInteger(id)) return;
+  const sql = await db();
+  const [{ count }] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM cashboxes WHERE NOT archived`;
+  if (count <= 1) return;
+  const boxes = await listCashboxes();
+  const box = boxes.find((b) => b.id === id);
+  if (!box || box.balance !== 0) return;
+  if (box.used > 0) await sql`UPDATE cashboxes SET archived = true WHERE id = ${id}`;
+  else await sql`DELETE FROM cashboxes WHERE id = ${id}`;
   refreshAll();
 }
 
@@ -249,7 +344,9 @@ export async function addDebtAction(_: FormState, fd: FormData): Promise<FormSta
   const date = str(fd, "date");
   const dueDate = str(fd, "due_date");
   const note = str(fd, "note");
+  const cashboxId = Number(str(fd, "cashbox_id"));
 
+  if (!Number.isInteger(cashboxId) || !(await cashboxExists(cashboxId))) return { error: "Qarz qaysi kassaga tushganini tanlang." };
   if (!lender) return { error: "Qarz kimdan olinganini yozing." };
   if (lender.length > 100) return { error: "Ism juda uzun." };
   if (!Number.isInteger(borrowerId) || borrowerId <= 0) return { error: "Qarz kimning nomidan olinayotganini tanlang." };
@@ -264,8 +361,8 @@ export async function addDebtAction(_: FormState, fd: FormData): Promise<FormSta
   const [u] = await sql`SELECT 1 FROM users WHERE id = ${borrowerId}`;
   if (!u) return { error: "Tanlangan foydalanuvchi topilmadi." };
   await sql`
-    INSERT INTO debts (lender, borrower_id, amount, date, due_date, note, created_by)
-    VALUES (${lender}, ${borrowerId}, ${amount}, ${date}, ${dueDate || null}, ${note}, ${me.id})`;
+    INSERT INTO debts (lender, borrower_id, amount, date, due_date, note, created_by, cashbox_id)
+    VALUES (${lender}, ${borrowerId}, ${amount}, ${date}, ${dueDate || null}, ${note}, ${me.id}, ${cashboxId})`;
   refreshAll();
   return { ok: "Qarz yozib qo'yildi." };
 }
@@ -280,6 +377,8 @@ export async function addDebtPaymentAction(_: FormState, fd: FormData): Promise<
   if (!amount) return { error: "Summani to'g'ri kiriting." };
   if (!isValidDate(date)) return { error: "Sanani to'g'ri kiriting." };
   if (note.length > 1000) return { error: "Izoh juda uzun." };
+  const cashboxId = Number(str(fd, "cashbox_id"));
+  if (!Number.isInteger(cashboxId) || !(await cashboxExists(cashboxId))) return { error: "Qaysi kassadan qaytarilganini tanlang." };
 
   const sql = await db();
   const result = await sql.begin(async (tx) => {
@@ -293,8 +392,8 @@ export async function addDebtPaymentAction(_: FormState, fd: FormData): Promise<
       return { error: `Qaytarilayotgan summa qolgan qarzdan (${formatMoney(d.remaining)}) ko'p.` };
     if (date < d.date) return { error: "Qaytarish sanasi qarz olingan sanadan oldin bo'lishi mumkin emas." };
     await tx`
-      INSERT INTO debt_payments (debt_id, amount, date, note, created_by)
-      VALUES (${debtId}, ${amount}, ${date}, ${note}, ${me.id})`;
+      INSERT INTO debt_payments (debt_id, amount, date, note, created_by, cashbox_id)
+      VALUES (${debtId}, ${amount}, ${date}, ${note}, ${me.id}, ${cashboxId})`;
     return { ok: amount === d.remaining ? "Qarz to'liq qaytarildi." : "Qaytarilgan summa yozildi." };
   });
   if (result.ok) refreshAll();

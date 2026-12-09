@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { LayoutDashboard, Wallet, HandCoins, Settings, LogOut, Menu, X } from "lucide-react";
+import { LayoutDashboard, Wallet, HandCoins, Settings, LogOut, Menu, X, PieChart } from "lucide-react";
 import { logoutAction } from "@/app/actions";
 
 const NAV = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/kassa", label: "Kassa", icon: Wallet },
+  { href: "/kirim-chiqim", label: "Kirim-chiqim", icon: PieChart },
   { href: "/qarzlar", label: "Qarzlar", icon: HandCoins },
   { href: "/sozlamalar", label: "Sozlamalar", icon: Settings },
 ];

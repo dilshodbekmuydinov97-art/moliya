@@ -1,13 +1,13 @@
 import { PageHeader } from "@/components/page-header";
 import { CalendarClock } from "lucide-react";
 import { requireUser } from "@/lib/auth";
-import { listDebts, listUsers, type Debt } from "@/lib/data";
+import { listCashboxes, listDebts, listUsers, type Debt } from "@/lib/data";
 import { dateLabel, formatMoney, todayISO } from "@/lib/format";
 import { deleteDebtAction, deleteDebtPaymentAction } from "@/app/actions";
 import { DebtForm, RepayForm } from "@/components/debt-forms";
 import { ConfirmDelete } from "@/components/confirm-delete";
 
-function DebtCard({ d, today }: { d: Debt; today: string }) {
+function DebtCard({ d, today, cashboxes }: { d: Debt; today: string; cashboxes: { id: number; name: string }[] }) {
   const paidPct = Math.min((d.paid / d.amount) * 100, 100);
   const closed = d.remaining <= 0;
   const overdue = !closed && d.due_date !== null && d.due_date < today;
@@ -26,6 +26,7 @@ function DebtCard({ d, today }: { d: Debt; today: string }) {
           </div>
           <p className="mt-0.5 text-sm text-slate-500">
             <b className="font-medium text-slate-700">{d.borrower}</b> nomidan · {dateLabel(d.date)}
+            {d.cashbox && <> · {d.cashbox}ga tushgan</>}
           </p>
         </div>
         <div className="flex items-start gap-1">
@@ -69,6 +70,7 @@ function DebtCard({ d, today }: { d: Debt; today: string }) {
                 <span className="w-32 shrink-0 text-slate-500">{dateLabel(p.date)}</span>
                 <span className="min-w-0 flex-1 truncate text-slate-600">
                   {p.note || "—"}
+                  {p.cashbox && <span className="text-slate-400"> · {p.cashbox}dan</span>}
                   {p.user_name && <span className="text-slate-400"> · {p.user_name}</span>}
                 </span>
                 <span className="tabular font-medium">{formatMoney(p.amount)}</span>
@@ -86,7 +88,7 @@ function DebtCard({ d, today }: { d: Debt; today: string }) {
 
       {!closed && (
         <div className="mt-4">
-          <RepayForm debtId={d.id} remaining={d.remaining} today={today} />
+          <RepayForm debtId={d.id} remaining={d.remaining} today={today} cashboxes={cashboxes} />
         </div>
       )}
     </article>
@@ -95,7 +97,8 @@ function DebtCard({ d, today }: { d: Debt; today: string }) {
 
 export default async function DebtsPage() {
   const me = await requireUser();
-  const [debts, users] = await Promise.all([listDebts(), listUsers()]);
+  const [debts, users, boxes] = await Promise.all([listDebts(), listUsers(), listCashboxes()]);
+  const cashboxes = boxes.map((k) => ({ id: k.id, name: k.name }));
   const today = todayISO();
 
   const active = debts.filter((d) => d.remaining > 0);
@@ -133,7 +136,7 @@ export default async function DebtsPage() {
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
         <section className="card p-5 lg:sticky lg:top-8">
           <h2 className="mb-4 font-bold">Qarz olish</h2>
-          <DebtForm users={users} meId={me.id} today={today} />
+          <DebtForm users={users} meId={me.id} today={today} cashboxes={cashboxes} />
         </section>
 
         <section className="space-y-4">
@@ -141,7 +144,7 @@ export default async function DebtsPage() {
           {active.length === 0 ? (
             <div className="card px-6 py-12 text-center text-sm text-slate-400">Qaytarilmagan qarz yo&apos;q.</div>
           ) : (
-            active.map((d) => <DebtCard key={d.id} d={d} today={today} />)
+            active.map((d) => <DebtCard key={d.id} d={d} today={today} cashboxes={cashboxes} />)
           )}
 
           {closed.length > 0 && (
@@ -150,7 +153,7 @@ export default async function DebtsPage() {
                 <span className="inline-block transition group-open:rotate-90">›</span> Qaytarilgan qarzlar ({closed.length})
               </summary>
               <div className="mt-2 space-y-4">
-                {closed.map((d) => <DebtCard key={d.id} d={d} today={today} />)}
+                {closed.map((d) => <DebtCard key={d.id} d={d} today={today} cashboxes={cashboxes} />)}
               </div>
             </details>
           )}

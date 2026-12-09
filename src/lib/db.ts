@@ -1,4 +1,6 @@
 import postgres from "postgres";
+import bcrypt from "bcryptjs";
+import { randomBytes } from "node:crypto";
 
 type Sql = ReturnType<typeof postgres>;
 
@@ -92,6 +94,69 @@ async function createSchema(sql: postgres.TransactionSql) {
       created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     )`;
+
+  // Kassalar: har bir kassaning o'z qoldig'i bor, ular orasida pul ko'chirish mumkin
+  await sql`
+    CREATE TABLE IF NOT EXISTS cashboxes (
+      id SERIAL PRIMARY KEY,
+      name TEXT NOT NULL,
+      owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      archived BOOLEAN NOT NULL DEFAULT false,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )`;
+  await sql`
+    CREATE TABLE IF NOT EXISTS cash_transfers (
+      id SERIAL PRIMARY KEY,
+      from_id INTEGER NOT NULL REFERENCES cashboxes(id) ON DELETE RESTRICT,
+      to_id INTEGER NOT NULL REFERENCES cashboxes(id) ON DELETE RESTRICT,
+      amount BIGINT NOT NULL CHECK (amount > 0),
+      date DATE NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      CHECK (from_id <> to_id)
+    )`;
+  await sql`ALTER TABLE transactions ADD COLUMN IF NOT EXISTS cashbox_id INTEGER REFERENCES cashboxes(id) ON DELETE RESTRICT`;
+  await sql`ALTER TABLE transactions ADD COLUMN IF NOT EXISTS counterparty TEXT NOT NULL DEFAULT ''`;
+  await sql`ALTER TABLE debts ADD COLUMN IF NOT EXISTS cashbox_id INTEGER REFERENCES cashboxes(id) ON DELETE RESTRICT`;
+  await sql`ALTER TABLE debt_payments ADD COLUMN IF NOT EXISTS cashbox_id INTEGER REFERENCES cashboxes(id) ON DELETE RESTRICT`;
+  await sql`CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, done_at TIMESTAMPTZ NOT NULL DEFAULT now())`;
+
+  const [{ count: userCount }] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM users`;
+
+  // Bir martalik: Muhammadqodirni foydalanuvchi sifatida qo'shish (kirish paroli yo'q,
+  // amallarni boshqa foydalanuvchi bajaradi)
+  const [mqDone] = await sql`SELECT 1 FROM app_meta WHERE key = 'seed_muhammadqodir'`;
+  if (!mqDone && userCount > 0) {
+    const [exists] = await sql`
+      SELECT 1 FROM users WHERE username = 'muhammadqodir' OR name ILIKE '%qodir%'`;
+    if (!exists) {
+      const hash = await bcrypt.hash(randomBytes(32).toString("hex"), 10);
+      await sql`
+        INSERT INTO users (name, username, password_hash)
+        VALUES ('Muhammadqodir', 'muhammadqodir', ${hash}) ON CONFLICT (username) DO NOTHING`;
+    }
+    await sql`INSERT INTO app_meta (key) VALUES ('seed_muhammadqodir') ON CONFLICT DO NOTHING`;
+  }
+
+  const [{ count: boxCount }] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM cashboxes`;
+  if (boxCount === 0) {
+    const [mq] = await sql<{ id: number }[]>`
+      SELECT id FROM users WHERE name ILIKE '%qodir%' ORDER BY id LIMIT 1`;
+    const [ds] = await sql<{ id: number }[]>`
+      SELECT id FROM users WHERE name ILIKE '%dilshod%' ORDER BY id LIMIT 1`;
+    const [first] = await sql<{ id: number }[]>`
+      SELECT id FROM users WHERE id IS DISTINCT FROM ${mq?.id ?? null} ORDER BY id LIMIT 1`;
+    await sql`
+      INSERT INTO cashboxes (name, owner_id) VALUES
+        ('Dilshodbek kassasi', ${ds?.id ?? first?.id ?? null}),
+        ('Muhammadqodir kassasi', ${mq?.id ?? null})`;
+  }
+  // Kassasiz eski yozuvlar birinchi kassaga tegishli bo'ladi
+  const [mainBox] = await sql<{ id: number }[]>`SELECT id FROM cashboxes ORDER BY archived, id LIMIT 1`;
+  await sql`UPDATE transactions SET cashbox_id = ${mainBox.id} WHERE cashbox_id IS NULL`;
+  await sql`UPDATE debts SET cashbox_id = ${mainBox.id} WHERE cashbox_id IS NULL`;
+  await sql`UPDATE debt_payments SET cashbox_id = ${mainBox.id} WHERE cashbox_id IS NULL`;
 
   const [{ count: catCount }] = await sql<{ count: number }[]>`
     SELECT count(*)::int AS count FROM categories`;

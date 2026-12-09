@@ -14,7 +14,22 @@ function Messages({ state }: { state: { error?: string; ok?: string } | undefine
   );
 }
 
-export function DebtForm({ users, meId, today }: { users: { id: number; name: string }[]; meId: number; today: string }) {
+type Option = { id: number; name: string };
+
+function CashboxSelect({ id, label, cashboxes }: { id: string; label: string; cashboxes: Option[] }) {
+  return (
+    <div>
+      <label htmlFor={id} className="label">{label}</label>
+      <select id={id} name="cashbox_id" required defaultValue={cashboxes[0]?.id} className="input">
+        {cashboxes.map((k) => (
+          <option key={k.id} value={k.id}>{k.name}</option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+export function DebtForm({ users, meId, today, cashboxes }: { users: Option[]; meId: number; today: string; cashboxes: Option[] }) {
   const { state, pending, formProps } = useActionForm(addDebtAction);
   return (
     <form {...formProps} className="space-y-4">
@@ -34,6 +49,7 @@ export function DebtForm({ users, meId, today }: { users: { id: number; name: st
         <label htmlFor="debt_amount" className="label">Summa (so&apos;m)</label>
         <MoneyInput id="debt_amount" className="input tabular text-lg font-semibold" />
       </div>
+      <CashboxSelect id="debt_cashbox" label="Pul qaysi kassaga tushdi" cashboxes={cashboxes} />
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label htmlFor="debt_date" className="label">Olingan sana</label>
@@ -56,7 +72,7 @@ export function DebtForm({ users, meId, today }: { users: { id: number; name: st
   );
 }
 
-export function RepayForm({ debtId, remaining, today }: { debtId: number; remaining: number; today: string }) {
+export function RepayForm({ debtId, remaining, today, cashboxes }: { debtId: number; remaining: number; today: string; cashboxes: Option[] }) {
   const [open, setOpen] = useState(false);
   const { state, pending, formProps } = useActionForm(addDebtPaymentAction);
 
@@ -80,6 +96,7 @@ export function RepayForm({ debtId, remaining, today }: { debtId: number; remain
           <input id={`repay_date_${debtId}`} name="date" type="date" required defaultValue={today} className="input" />
         </div>
       </div>
+      <CashboxSelect id={`repay_box_${debtId}`} label="Qaysi kassadan qaytarildi" cashboxes={cashboxes} />
       <input name="note" maxLength={1000} placeholder="Izoh (ixtiyoriy)" aria-label="Izoh" className="input" />
       <Messages state={state} />
       <div className="flex gap-2">

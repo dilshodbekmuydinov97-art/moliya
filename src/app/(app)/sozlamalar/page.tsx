@@ -1,12 +1,14 @@
 import { PageHeader } from "@/components/page-header";
-import { listCategories, listPaymentTypes, listUsers, type Category } from "@/lib/data";
+import { listCashboxes, listCategories, listPaymentTypes, listUsers, type Category } from "@/lib/data";
 import { requireUser } from "@/lib/auth";
-import { dateLabel } from "@/lib/format";
+import { dateLabel, formatMoney } from "@/lib/format";
+import { CashboxEdit, CashboxForm } from "@/components/cashbox-form";
 import {
   addCategoryAction,
   addPaymentTypeAction,
   addUserAction,
   changePasswordAction,
+  deleteCashboxAction,
   deleteCategoryAction,
   deletePaymentTypeAction,
   deleteUserAction,
@@ -59,7 +61,13 @@ function CategoryList({ items, kind }: { items: Category[]; kind: "income" | "ex
 
 export default async function SettingsPage() {
   const me = await requireUser();
-  const [categories, paymentTypes, users] = await Promise.all([listCategories(), listPaymentTypes(), listUsers()]);
+  const [categories, paymentTypes, users, cashboxes] = await Promise.all([
+    listCategories(),
+    listPaymentTypes(),
+    listUsers(),
+    listCashboxes(),
+  ]);
+  const userOptions = users.map((u) => ({ id: u.id, name: u.name }));
   const incomeCats = categories.filter((c) => c.kind === "income");
   const expenseCats = categories.filter((c) => c.kind === "expense");
 
@@ -133,6 +141,28 @@ export default async function SettingsPage() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
+        <Section title="Kassalar" description="Har bir kassaning o'z qoldig'i bor. Kassir — kassa kimga biriktirilgani.">
+          <ul className="mb-4 divide-y divide-slate-100 rounded-lg border border-slate-200">
+            {cashboxes.map((k) => (
+              <li key={k.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-medium">{k.name}</div>
+                  <div className="text-xs text-slate-500">{k.owner_name ? `Kassir: ${k.owner_name}` : "Kassir biriktirilmagan"}</div>
+                </div>
+                <span className="tabular text-sm font-semibold">{formatMoney(k.balance)}</span>
+                <CashboxEdit users={userOptions} cashbox={{ id: k.id, name: k.name, owner_id: k.owner_id }} />
+                {cashboxes.length > 1 && k.balance === 0 ? (
+                  <ConfirmDelete action={deleteCashboxAction} id={k.id} message={`"${k.name}" o'chirilsinmi?`} />
+                ) : cashboxes.length > 1 ? (
+                  <span className="w-7" title="Qoldig'i bor kassani o'chirib bo'lmaydi. Avval pulni boshqa kassaga ko'chiring." />
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          <h3 className="mb-2 text-sm font-medium text-slate-700">Yangi kassa qo&apos;shish</h3>
+          <CashboxForm users={userOptions} />
+        </Section>
+
         <Section title="Parolni o'zgartirish" description="O'zingizning parolingizni yangilang.">
           <InlineForm
             action={changePasswordAction}

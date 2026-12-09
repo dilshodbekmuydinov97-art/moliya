@@ -44,8 +44,10 @@ export function FilterBar({ categories, paymentTypes }: { categories: (Option & 
         <button
           onClick={() => {
             const q = new URLSearchParams();
-            const oy = sp.get("oy");
-            if (oy) q.set("oy", oy);
+            for (const k of ["oy", "kassa", "q"]) {
+              const v = sp.get(k);
+              if (v) q.set(k, v);
+            }
             router.push(`${pathname}?${q.toString()}`);
           }}
           className="text-sm text-slate-500 hover:text-slate-900"
