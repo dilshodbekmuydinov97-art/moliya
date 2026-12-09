@@ -5,8 +5,17 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { formatMoney } from "@/lib/format";
-import { createSession, destroySession, hasAnyUser, requireUser } from "@/lib/auth";
-import { listCashboxes } from "@/lib/data";
+import {
+  cashboxAccess,
+  createSession,
+  destroySession,
+  hasAnyUser,
+  permsOf,
+  requireUser,
+  type Perms,
+} from "@/lib/auth";
+import { getStaffAccounts, listCashboxes } from "@/lib/data";
+import { currentMonth, isValidMonth } from "@/lib/format";
 
 export type FormState = { error?: string; ok?: string } | undefined;
 
@@ -30,6 +39,15 @@ function refreshAll() {
   revalidatePath("/", "layout");
 }
 
+const NO_ACCESS = "Bu amal uchun ruxsatingiz yo'q.";
+
+/** Kirgan foydalanuvchi va ruxsatlari; shart bajarilmasa null. */
+async function allowed(check: (p: Perms) => boolean) {
+  const user = await requireUser();
+  const perms = permsOf(user);
+  return check(perms) ? { user, perms } : null;
+}
+
 /* ---------------- Kirish / chiqish ---------------- */
 
 export async function setupAction(_: FormState, fd: FormData): Promise<FormState> {
@@ -42,7 +60,8 @@ export async function setupAction(_: FormState, fd: FormData): Promise<FormState
   const sql = await db();
   const hash = await bcrypt.hash(password, 10);
   const [user] = await sql<{ id: number }[]>`
-    INSERT INTO users (name, username, password_hash) VALUES (${name}, ${username}, ${hash})
+    INSERT INTO users (name, username, password_hash, role, can_expense, view_all, view_total, manage_staff)
+    VALUES (${name}, ${username}, ${hash}, 'owner', true, true, true, true)
     ON CONFLICT (username) DO NOTHING RETURNING id`;
   if (!user) return { error: "Bu login band." };
   await createSession(user.id);
@@ -55,7 +74,7 @@ export async function loginAction(_: FormState, fd: FormData): Promise<FormState
   if (!username || !password) return { error: "Login va parolni kiriting." };
   const sql = await db();
   const [user] = await sql<{ id: number; password_hash: string }[]>`
-    SELECT id, password_hash FROM users WHERE username = ${username}`;
+    SELECT id, password_hash FROM users WHERE username = ${username} AND can_login`;
   const ok = user && (await bcrypt.compare(password, user.password_hash));
   if (!ok) return { error: "Login yoki parol noto'g'ri." };
   await createSession(user.id);
@@ -77,7 +96,8 @@ async function readTransaction(fd: FormData) {
   const date = str(fd, "date");
   const note = str(fd, "note");
   const cashboxId = Number(str(fd, "cashbox_id"));
-  const counterparty = str(fd, "counterparty");
+  let counterparty = str(fd, "counterparty");
+  const employeeRaw = Number(str(fd, "employee_id")) || null;
 
   if (kind !== "income" && kind !== "expense") return { error: "Kirim yoki chiqimni tanlang." } as const;
   if (!Number.isInteger(cashboxId) || cashboxId <= 0) return { error: "Kassani tanlang." } as const;
@@ -90,49 +110,81 @@ async function readTransaction(fd: FormData) {
   if (note.length > 1000) return { error: "Izoh juda uzun (1000 belgigacha)." } as const;
 
   const sql = await db();
-  const [cat] = await sql<{ kind: string }[]>`
-    SELECT kind FROM categories WHERE id = ${categoryId}`;
+  const [cat] = await sql<{ kind: string; bonus_percent: number; is_salary: boolean }[]>`
+    SELECT kind, bonus_percent::float8 AS bonus_percent, is_salary FROM categories WHERE id = ${categoryId}`;
   if (!cat || cat.kind !== kind) return { error: "Tanlangan tur mos emas." } as const;
   const [pt] = await sql`SELECT 1 FROM payment_types WHERE id = ${paymentTypeId}`;
   if (!pt) return { error: "Tanlangan to'lov usuli topilmadi." } as const;
   if (!(await cashboxExists(cashboxId))) return { error: "Tanlangan kassa topilmadi." } as const;
 
-  return { data: { kind, amount, categoryId, paymentTypeId, date, note, cashboxId, counterparty } } as const;
+  // "Oylik" chiqimida xodim tanlanadi
+  let employeeId: number | null = null;
+  if (cat.is_salary) {
+    if (!employeeRaw) return { error: "Oylik qaysi xodimga berilayotganini tanlang." } as const;
+    const [emp] = await sql<{ name: string }[]>`SELECT name FROM users WHERE id = ${employeeRaw} AND role = 'staff'`;
+    if (!emp) return { error: "Xodim topilmadi." } as const;
+    employeeId = employeeRaw;
+    counterparty = emp.name;
+  }
+
+  return {
+    data: { kind, amount, categoryId, paymentTypeId, date, note, cashboxId, counterparty, employeeId },
+    category: cat,
+  } as const;
 }
 
 export async function createTransactionAction(_: FormState, fd: FormData): Promise<FormState> {
   const user = await requireUser();
+  const perms = permsOf(user);
   const r = await readTransaction(fd);
   if ("error" in r) return { error: r.error };
   const t = r.data;
+  if (t.kind === "expense" && !perms.canExpense) return { error: "Sizga chiqim qilish ruxsati berilmagan." };
+  const access = await cashboxAccess(user);
+  if (!access.operable.includes(t.cashboxId)) return { error: "Bu kassaga yozish ruxsatingiz yo'q." };
+  // Bonus faqat xodim kiritgan kirimga yoziladi (kassadan ayrilmaydi)
+  const bonusPercent = t.kind === "income" && perms.isStaff ? r.category.bonus_percent : 0;
   const sql = await db();
   await sql`
-    INSERT INTO transactions (kind, amount, category_id, payment_type_id, date, note, user_id, cashbox_id, counterparty)
+    INSERT INTO transactions (kind, amount, category_id, payment_type_id, date, note, user_id, cashbox_id, counterparty,
+      bonus_percent, employee_id)
     VALUES (${t.kind}, ${t.amount}, ${t.categoryId}, ${t.paymentTypeId}, ${t.date}, ${t.note}, ${user.id},
-      ${t.cashboxId}, ${t.counterparty})`;
+      ${t.cashboxId}, ${t.counterparty}, ${bonusPercent}, ${t.employeeId})`;
   refreshAll();
   return { ok: t.kind === "income" ? "Kirim saqlandi." : "Chiqim saqlandi." };
 }
 
 export async function updateTransactionAction(_: FormState, fd: FormData): Promise<FormState> {
-  await requireUser();
+  if (!(await allowed((p) => p.isManager))) return { error: NO_ACCESS };
   const id = Number(str(fd, "id"));
   if (!Number.isInteger(id)) return { error: "Yozuv topilmadi." };
   const r = await readTransaction(fd);
   if ("error" in r) return { error: r.error };
   const t = r.data;
   const sql = await db();
+  const [old] = await sql<{ category_id: number; bonus_percent: number; role: string | null }[]>`
+    SELECT t.category_id, t.bonus_percent::float8 AS bonus_percent, u.role
+    FROM transactions t LEFT JOIN users u ON u.id = t.user_id WHERE t.id = ${id}`;
+  if (!old) return { error: "Yozuv topilmadi." };
+  // Tur o'zgarmasa eski bonus foizi saqlanadi; o'zgarsa yangi turning foizi olinadi
+  const bonusPercent =
+    t.kind !== "income" || old.role !== "staff"
+      ? 0
+      : old.category_id === t.categoryId
+        ? old.bonus_percent
+        : r.category.bonus_percent;
   await sql`
     UPDATE transactions SET kind = ${t.kind}, amount = ${t.amount}, category_id = ${t.categoryId},
       payment_type_id = ${t.paymentTypeId}, date = ${t.date}, note = ${t.note},
-      cashbox_id = ${t.cashboxId}, counterparty = ${t.counterparty}
+      cashbox_id = ${t.cashboxId}, counterparty = ${t.counterparty},
+      bonus_percent = ${bonusPercent}, employee_id = ${t.employeeId}
     WHERE id = ${id}`;
   refreshAll();
   redirect(`/kassa?oy=${t.date.slice(0, 7)}`);
 }
 
 export async function deleteTransactionAction(fd: FormData) {
-  await requireUser();
+  if (!(await allowed((p) => p.isManager))) return;
   const id = Number(fd.get("id"));
   if (!Number.isInteger(id)) return;
   const sql = await db();
@@ -150,6 +202,7 @@ async function cashboxExists(id: number) {
 
 export async function createTransferAction(_: FormState, fd: FormData): Promise<FormState> {
   const me = await requireUser();
+  const perms = permsOf(me);
   const fromId = Number(str(fd, "from_id"));
   const toId = Number(str(fd, "to_id"));
   const amount = parseAmount(str(fd, "amount"));
@@ -161,26 +214,72 @@ export async function createTransferAction(_: FormState, fd: FormData): Promise<
   if (!amount) return { error: "Summani to'g'ri kiriting." };
   if (!isValidDate(date)) return { error: "Sanani to'g'ri kiriting." };
   if (note.length > 1000) return { error: "Izoh juda uzun." };
-  if (!(await cashboxExists(fromId)) || !(await cashboxExists(toId))) return { error: "Kassa topilmadi." };
+  const access = await cashboxAccess(me);
+  if (!access.operable.includes(fromId)) return { error: "Bu kassadan ko'chirish ruxsatingiz yo'q." };
+  const boxes = await listCashboxes();
+  const from = boxes.find((b) => b.id === fromId);
+  const to = boxes.find((b) => b.id === toId);
+  if (!from || !to) return { error: "Kassa topilmadi." };
+
   const sql = await db();
+  if (perms.isManager) {
+    await sql`
+      INSERT INTO cash_transfers (from_id, to_id, amount, date, note, created_by, status, approved_by, approved_at)
+      VALUES (${fromId}, ${toId}, ${amount}, ${date}, ${note}, ${me.id}, 'approved', ${me.id}, now())`;
+    refreshAll();
+    return { ok: "Pul ko'chirildi." };
+  }
+  // Xodim: faqat asosiy kassalarga, tasdiqlangandan keyin o'tadi
+  if (to.owner_role === "staff") return { error: "Faqat asosiy kassalarga ko'chirish mumkin." };
+  const available = from.balance - from.pending_out;
+  if (amount > available)
+    return { error: `Kassada yetarli pul yo'q. Ko'chirish mumkin: ${formatMoney(Math.max(available, 0))}.` };
   await sql`
-    INSERT INTO cash_transfers (from_id, to_id, amount, date, note, created_by)
-    VALUES (${fromId}, ${toId}, ${amount}, ${date}, ${note}, ${me.id})`;
+    INSERT INTO cash_transfers (from_id, to_id, amount, date, note, created_by, status)
+    VALUES (${fromId}, ${toId}, ${amount}, ${date}, ${note}, ${me.id}, 'pending')`;
   refreshAll();
-  return { ok: "Pul ko'chirildi." };
+  return { ok: "Ko'chirish yuborildi. Tasdiqlangandan keyin pul o'tadi." };
 }
 
-export async function deleteTransferAction(fd: FormData) {
-  await requireUser();
+/** O'tkazmani tasdiqlash/rad etish: egasi yoki qabul qiluvchi kassaning kassiri (sherik). */
+async function decideTransfer(fd: FormData, status: "approved" | "rejected") {
+  const me = await requireUser();
+  const perms = permsOf(me);
+  if (!perms.isManager) return;
   const id = Number(fd.get("id"));
   if (!Number.isInteger(id)) return;
   const sql = await db();
-  await sql`DELETE FROM cash_transfers WHERE id = ${id}`;
+  const [x] = await sql<{ to_owner: number | null }[]>`
+    SELECT k.owner_id AS to_owner FROM cash_transfers x JOIN cashboxes k ON k.id = x.to_id
+    WHERE x.id = ${id} AND x.status = 'pending'`;
+  if (!x) return;
+  if (!perms.isOwner && x.to_owner !== me.id) return;
+  await sql`UPDATE cash_transfers SET status = ${status}, approved_by = ${me.id}, approved_at = now()
+    WHERE id = ${id} AND status = 'pending'`;
+  refreshAll();
+}
+
+export async function approveTransferAction(fd: FormData) {
+  await decideTransfer(fd, "approved");
+}
+
+export async function rejectTransferAction(fd: FormData) {
+  await decideTransfer(fd, "rejected");
+}
+
+/** Boshqaruvchi istalgan o'tkazmani, xodim faqat o'zining kutilayotganini o'chira oladi. */
+export async function deleteTransferAction(fd: FormData) {
+  const me = await requireUser();
+  const id = Number(fd.get("id"));
+  if (!Number.isInteger(id)) return;
+  const sql = await db();
+  if (permsOf(me).isManager) await sql`DELETE FROM cash_transfers WHERE id = ${id}`;
+  else await sql`DELETE FROM cash_transfers WHERE id = ${id} AND created_by = ${me.id} AND status = 'pending'`;
   refreshAll();
 }
 
 export async function addCashboxAction(_: FormState, fd: FormData): Promise<FormState> {
-  await requireUser();
+  if (!(await allowed((p) => p.manageStaff))) return { error: NO_ACCESS };
   const name = str(fd, "name");
   const ownerId = Number(str(fd, "owner_id")) || null;
   if (!name) return { error: "Kassa nomini kiriting." };
@@ -198,7 +297,7 @@ export async function addCashboxAction(_: FormState, fd: FormData): Promise<Form
 }
 
 export async function updateCashboxAction(_: FormState, fd: FormData): Promise<FormState> {
-  await requireUser();
+  if (!(await allowed((p) => p.manageStaff))) return { error: NO_ACCESS };
   const id = Number(str(fd, "id"));
   const name = str(fd, "name");
   const ownerId = Number(str(fd, "owner_id")) || null;
@@ -213,7 +312,7 @@ export async function updateCashboxAction(_: FormState, fd: FormData): Promise<F
 
 /** Ishlatilmagan kassa o'chiriladi; ishlatilgani faqat qoldig'i 0 bo'lsa arxivlanadi. */
 export async function deleteCashboxAction(fd: FormData) {
-  await requireUser();
+  if (!(await allowed((p) => p.manageStaff))) return;
   const id = Number(fd.get("id"));
   if (!Number.isInteger(id)) return;
   const sql = await db();
@@ -230,7 +329,7 @@ export async function deleteCashboxAction(fd: FormData) {
 /* ---------------- Sozlamalar: turlar ---------------- */
 
 export async function addCategoryAction(_: FormState, fd: FormData): Promise<FormState> {
-  await requireUser();
+  if (!(await allowed((p) => p.manageStaff))) return { error: NO_ACCESS };
   const name = str(fd, "name");
   const kind = str(fd, "kind");
   if (kind !== "income" && kind !== "expense") return { error: "Noto'g'ri tur." };
@@ -245,9 +344,22 @@ export async function addCategoryAction(_: FormState, fd: FormData): Promise<For
   return { ok: "Qo'shildi." };
 }
 
+export async function setBonusPercentAction(_: FormState, fd: FormData): Promise<FormState> {
+  if (!(await allowed((p) => p.manageStaff))) return { error: NO_ACCESS };
+  const id = Number(str(fd, "id"));
+  const raw = str(fd, "bonus_percent").replace(",", ".");
+  const pct = raw === "" ? 0 : Number(raw);
+  if (!Number.isInteger(id)) return { error: "Tur topilmadi." };
+  if (!Number.isFinite(pct) || pct < 0 || pct > 100) return { error: "Foiz 0 dan 100 gacha bo'lsin." };
+  const sql = await db();
+  await sql`UPDATE categories SET bonus_percent = ${Math.round(pct * 100) / 100} WHERE id = ${id} AND kind = 'income'`;
+  refreshAll();
+  return { ok: "Saqlandi." };
+}
+
 /** Ishlatilgan tur arxivlanadi (eski yozuvlar saqlanib qoladi), ishlatilmagani o'chiriladi. */
 export async function deleteCategoryAction(fd: FormData) {
-  await requireUser();
+  if (!(await allowed((p) => p.manageStaff))) return;
   const id = Number(fd.get("id"));
   if (!Number.isInteger(id)) return;
   const sql = await db();
@@ -258,7 +370,7 @@ export async function deleteCategoryAction(fd: FormData) {
 }
 
 export async function addPaymentTypeAction(_: FormState, fd: FormData): Promise<FormState> {
-  await requireUser();
+  if (!(await allowed((p) => p.manageStaff))) return { error: NO_ACCESS };
   const name = str(fd, "name");
   if (!name) return { error: "Nomini kiriting." };
   if (name.length > 60) return { error: "Nomi juda uzun." };
@@ -272,7 +384,7 @@ export async function addPaymentTypeAction(_: FormState, fd: FormData): Promise<
 }
 
 export async function deletePaymentTypeAction(fd: FormData) {
-  await requireUser();
+  if (!(await allowed((p) => p.manageStaff))) return;
   const id = Number(fd.get("id"));
   if (!Number.isInteger(id)) return;
   const sql = await db();
@@ -282,41 +394,162 @@ export async function deletePaymentTypeAction(fd: FormData) {
   refreshAll();
 }
 
-/* ---------------- Sozlamalar: foydalanuvchilar ---------------- */
+/* ---------------- Xodimlar va foydalanuvchilar ---------------- */
 
 function validateUser(name: string, username: string, password: string): string | null {
   if (!name) return "Ismni kiriting.";
+  if (name.length > 60) return "Ism juda uzun.";
   if (!/^[a-z0-9_.]{3,30}$/.test(username))
     return "Login 3–30 belgidan iborat bo'lsin: lotin harflari, raqam, _ yoki .";
   if (password.length < 6) return "Parol kamida 6 belgidan iborat bo'lsin.";
   return null;
 }
 
+const flag = (fd: FormData, k: string) => fd.get(k) === "on";
+
+async function upsertSalary(userId: number, amount: number, fromMonth: string) {
+  const sql = await db();
+  await sql`
+    INSERT INTO staff_salaries (user_id, amount, from_month) VALUES (${userId}, ${amount}, ${fromMonth})
+    ON CONFLICT (user_id, from_month) DO UPDATE SET amount = EXCLUDED.amount`;
+}
+
+/** Xodimga kassa ochadi (yo'q bo'lsa). */
+async function ensureStaffCashbox(userId: number, name: string) {
+  const sql = await db();
+  const [has] = await sql`SELECT 1 FROM cashboxes WHERE owner_id = ${userId} AND NOT archived`;
+  if (!has) await sql`INSERT INTO cashboxes (name, owner_id) VALUES (${`${name} kassasi`}, ${userId})`;
+}
+
 export async function addUserAction(_: FormState, fd: FormData): Promise<FormState> {
-  await requireUser();
+  const ok = await allowed((p) => p.manageStaff);
+  if (!ok) return { error: NO_ACCESS };
   const name = str(fd, "name");
   const username = str(fd, "username").toLowerCase();
   const password = String(fd.get("password") ?? "");
+  const role = str(fd, "role") === "partner" ? "partner" : "staff";
+  const phone = str(fd, "phone").slice(0, 40);
+  const position = str(fd, "position").slice(0, 60);
+  const hiredOn = str(fd, "hired_on") || new Date().toISOString().slice(0, 10);
+  const fixRaw = str(fd, "fix");
+  const fix = fixRaw ? parseAmount(fixRaw) : 0;
   const err = validateUser(name, username, password);
   if (err) return { error: err };
+  if (role === "partner" && !ok.perms.isOwner) return { error: "Sherikni faqat tizim egasi qo'sha oladi." };
+  if (!isValidDate(hiredOn)) return { error: "Ishga kirgan sanani to'g'ri kiriting." };
+  if (fix === null) return { error: "Fix oylik summasini to'g'ri kiriting." };
+
   const sql = await db();
   const hash = await bcrypt.hash(password, 10);
-  const rows = await sql`
-    INSERT INTO users (name, username, password_hash) VALUES (${name}, ${username}, ${hash})
+  const full = role === "partner";
+  const rows = await sql<{ id: number }[]>`
+    INSERT INTO users (name, username, password_hash, role, phone, position, hired_on,
+      can_expense, view_all, view_total, manage_staff)
+    VALUES (${name}, ${username}, ${hash}, ${role}, ${phone}, ${position}, ${hiredOn}, ${full}, ${full}, ${full}, false)
     ON CONFLICT (username) DO NOTHING RETURNING id`;
   if (rows.length === 0) return { error: "Bu login band." };
+  const id = rows[0].id;
+  if (role === "staff") {
+    await ensureStaffCashbox(id, name);
+    await upsertSalary(id, fix, hiredOn.slice(0, 7));
+  }
   refreshAll();
-  return { ok: `${name} qo'shildi.` };
+  return { ok: role === "staff" ? `${name} qo'shildi va unga kassa ochildi.` : `${name} qo'shildi.` };
+}
+
+export async function updateUserAction(_: FormState, fd: FormData): Promise<FormState> {
+  const ok = await allowed((p) => p.manageStaff);
+  if (!ok) return { error: NO_ACCESS };
+  const { user: me, perms } = ok;
+  const id = Number(str(fd, "id"));
+  const sql = await db();
+  const [target] = await sql<{ role: string }[]>`SELECT role FROM users WHERE id = ${id}`;
+  if (!target) return { error: "Foydalanuvchi topilmadi." };
+  if (target.role === "owner" && id !== me.id) return { error: NO_ACCESS };
+  if (!perms.isOwner && target.role !== "staff") return { error: "Faqat xodimlarni tahrirlay olasiz." };
+
+  const name = str(fd, "name");
+  const username = str(fd, "username").toLowerCase();
+  const password = String(fd.get("password") ?? "");
+  const phone = str(fd, "phone").slice(0, 40);
+  const position = str(fd, "position").slice(0, 60);
+  const hiredOn = str(fd, "hired_on");
+  const err = validateUser(name, username, password || "xxxxxx");
+  if (err) return { error: err };
+  if (!isValidDate(hiredOn)) return { error: "Ishga kirgan sanani to'g'ri kiriting." };
+  const [dup] = await sql`SELECT 1 FROM users WHERE username = ${username} AND id <> ${id}`;
+  if (dup) return { error: "Bu login band." };
+
+  let role = target.role;
+  if (perms.isOwner && target.role !== "owner") role = str(fd, "role") === "partner" ? "partner" : "staff";
+
+  await sql`UPDATE users SET name = ${name}, username = ${username}, phone = ${phone}, position = ${position},
+    hired_on = ${hiredOn}, role = ${role} WHERE id = ${id}`;
+  if (password) {
+    const hash = await bcrypt.hash(password, 10);
+    await sql`UPDATE users SET password_hash = ${hash}, can_login = true WHERE id = ${id}`;
+  }
+  // Ruxsatlar (egasiniki o'zgarmaydi; xodim qo'shish ruxsatini faqat egasi beradi)
+  if (role !== "owner") {
+    const manage = perms.isOwner ? flag(fd, "manage_staff") : undefined;
+    await sql`UPDATE users SET can_expense = ${flag(fd, "can_expense")}, view_all = ${flag(fd, "view_all")},
+      view_total = ${flag(fd, "view_total")} ${manage === undefined ? sql`` : sql`, manage_staff = ${manage}`}
+      WHERE id = ${id}`;
+  }
+  if (role === "staff") await ensureStaffCashbox(id, name);
+  refreshAll();
+  return { ok: "Saqlandi." };
+}
+
+export async function setSalaryAction(_: FormState, fd: FormData): Promise<FormState> {
+  const ok = await allowed((p) => p.manageStaff);
+  if (!ok) return { error: NO_ACCESS };
+  const id = Number(str(fd, "id"));
+  const amountRaw = str(fd, "amount").replace(/[^\d]/g, "");
+  const amount = amountRaw === "" ? null : Number(amountRaw);
+  const fromMonth = str(fd, "from_month") || currentMonth();
+  if (amount === null || !Number.isSafeInteger(amount)) return { error: "Summani kiriting." };
+  if (!isValidMonth(fromMonth)) return { error: "Oyni to'g'ri tanlang." };
+  const sql = await db();
+  const [u] = await sql`SELECT 1 FROM users WHERE id = ${id} AND role = 'staff'`;
+  if (!u) return { error: "Xodim topilmadi." };
+  await upsertSalary(id, amount, fromMonth);
+  refreshAll();
+  return { ok: "Fix oylik saqlandi." };
+}
+
+export async function deleteSalaryAction(fd: FormData) {
+  if (!(await allowed((p) => p.manageStaff))) return;
+  const id = Number(fd.get("id"));
+  if (!Number.isInteger(id)) return;
+  const sql = await db();
+  await sql`DELETE FROM staff_salaries WHERE id = ${id}`;
+  refreshAll();
 }
 
 export async function deleteUserAction(fd: FormData) {
-  const me = await requireUser();
+  const ok = await allowed((p) => p.manageStaff);
+  if (!ok) return;
   const id = Number(fd.get("id"));
-  if (!Number.isInteger(id) || id === me.id) return;
+  if (!Number.isInteger(id) || id === ok.user.id) return;
   const sql = await db();
+  const [t] = await sql<{ role: string }[]>`SELECT role FROM users WHERE id = ${id}`;
+  if (!t || t.role === "owner") return;
+  if (!ok.perms.isOwner && t.role !== "staff") return;
   // Nomida qarz bor foydalanuvchini o'chirib bo'lmaydi
   const [hasDebt] = await sql`SELECT 1 FROM debts WHERE borrower_id = ${id} LIMIT 1`;
   if (hasDebt) return;
+  if (t.role === "staff") {
+    const [acc] = await getStaffAccounts(id);
+    const boxes = await listCashboxes();
+    const own = boxes.filter((b) => b.owner_id === id);
+    // Kassasida pul qolgan yoki hisobi yopilmagan xodimni o'chirib bo'lmaydi
+    if (own.some((b) => b.balance !== 0 || b.pending_out !== 0) || (acc && acc.balance !== 0)) return;
+    for (const b of own) {
+      if (b.used > 0) await sql`UPDATE cashboxes SET archived = true WHERE id = ${b.id}`;
+      else await sql`DELETE FROM cashboxes WHERE id = ${b.id}`;
+    }
+  }
   await sql`DELETE FROM users WHERE id = ${id}`;
   refreshAll();
 }
@@ -337,7 +570,9 @@ export async function changePasswordAction(_: FormState, fd: FormData): Promise<
 /* ---------------- Qarzlar ---------------- */
 
 export async function addDebtAction(_: FormState, fd: FormData): Promise<FormState> {
-  const me = await requireUser();
+  const ok = await allowed((p) => p.isManager);
+  if (!ok) return { error: NO_ACCESS };
+  const me = ok.user;
   const lender = str(fd, "lender");
   const borrowerId = Number(str(fd, "borrower_id"));
   const amount = parseAmount(str(fd, "amount"));
@@ -368,7 +603,9 @@ export async function addDebtAction(_: FormState, fd: FormData): Promise<FormSta
 }
 
 export async function addDebtPaymentAction(_: FormState, fd: FormData): Promise<FormState> {
-  const me = await requireUser();
+  const ok = await allowed((p) => p.isManager);
+  if (!ok) return { error: NO_ACCESS };
+  const me = ok.user;
   const debtId = Number(str(fd, "debt_id"));
   const amount = parseAmount(str(fd, "amount"));
   const date = str(fd, "date");
@@ -401,7 +638,7 @@ export async function addDebtPaymentAction(_: FormState, fd: FormData): Promise<
 }
 
 export async function deleteDebtAction(fd: FormData) {
-  await requireUser();
+  if (!(await allowed((p) => p.isManager))) return;
   const id = Number(fd.get("id"));
   if (!Number.isInteger(id)) return;
   const sql = await db();
@@ -410,7 +647,7 @@ export async function deleteDebtAction(fd: FormData) {
 }
 
 export async function deleteDebtPaymentAction(fd: FormData) {
-  await requireUser();
+  if (!(await allowed((p) => p.isManager))) return;
   const id = Number(fd.get("id"));
   if (!Number.isInteger(id)) return;
   const sql = await db();

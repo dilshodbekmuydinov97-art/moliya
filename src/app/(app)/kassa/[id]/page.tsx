@@ -3,10 +3,12 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { getTransaction, listCashboxes, listCategories, listPaymentTypes, listUsers } from "@/lib/data";
 import { todayISO } from "@/lib/format";
+import { requirePerm } from "@/lib/auth";
 import { updateTransactionAction } from "@/app/actions";
 import { TransactionForm } from "@/components/transaction-form";
 
 export default async function EditTransactionPage({ params }: { params: Promise<{ id: string }> }) {
+  await requirePerm((p) => p.isManager);
   const { id } = await params;
   const tx = Number.isInteger(Number(id)) ? await getTransaction(Number(id)) : null;
   if (!tx) notFound();
@@ -21,7 +23,7 @@ export default async function EditTransactionPage({ params }: { params: Promise<
 
   // Arxivlangan tur bo'lsa ham tanlovda ko'rinib tursin
   if (!categories.some((c) => c.id === tx.category_id))
-    categories.push({ id: tx.category_id, name: tx.category, kind: tx.kind, used: 1 });
+    categories.push({ id: tx.category_id, name: tx.category, kind: tx.kind, used: 1, bonus_percent: 0, is_salary: false });
   if (!paymentTypes.some((p) => p.id === tx.payment_type_id))
     paymentTypes.push({ id: tx.payment_type_id, name: tx.payment_type, used: 1 });
 

@@ -122,7 +122,41 @@ async function createSchema(sql: postgres.TransactionSql) {
   await sql`ALTER TABLE debt_payments ADD COLUMN IF NOT EXISTS cashbox_id INTEGER REFERENCES cashboxes(id) ON DELETE RESTRICT`;
   await sql`CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, done_at TIMESTAMPTZ NOT NULL DEFAULT now())`;
 
+  // Rollar va ruxsatlar: owner (egasi, hammasi), partner (sherik), staff (xodim)
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'staff'`;
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT ''`;
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS position TEXT NOT NULL DEFAULT ''`;
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS hired_on DATE NOT NULL DEFAULT CURRENT_DATE`;
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS can_expense BOOLEAN NOT NULL DEFAULT false`;
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS view_all BOOLEAN NOT NULL DEFAULT false`;
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS view_total BOOLEAN NOT NULL DEFAULT false`;
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS manage_staff BOOLEAN NOT NULL DEFAULT false`;
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS can_login BOOLEAN NOT NULL DEFAULT true`;
+  // Xodimning belgilangan (fix) oyligi: qaysi oydan boshlab qancha
+  await sql`
+    CREATE TABLE IF NOT EXISTS staff_salaries (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      amount BIGINT NOT NULL CHECK (amount >= 0),
+      from_month TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      UNIQUE (user_id, from_month)
+    )`;
+  await sql`ALTER TABLE categories ADD COLUMN IF NOT EXISTS bonus_percent NUMERIC(5,2) NOT NULL DEFAULT 0`;
+  await sql`ALTER TABLE categories ADD COLUMN IF NOT EXISTS is_salary BOOLEAN NOT NULL DEFAULT false`;
+  // Kirim kiritilgan paytdagi bonus foizi (keyin foiz o'zgarsa ham eski hisob o'zgarmaydi)
+  await sql`ALTER TABLE transactions ADD COLUMN IF NOT EXISTS bonus_percent NUMERIC(5,2) NOT NULL DEFAULT 0`;
+  // Oylik to'lovi qaysi xodimga
+  await sql`ALTER TABLE transactions ADD COLUMN IF NOT EXISTS employee_id INTEGER REFERENCES users(id) ON DELETE SET NULL`;
+  await sql`ALTER TABLE cash_transfers ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'approved'`;
+  await sql`ALTER TABLE cash_transfers ADD COLUMN IF NOT EXISTS approved_by INTEGER REFERENCES users(id) ON DELETE SET NULL`;
+  await sql`ALTER TABLE cash_transfers ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ`;
+
   const [{ count: userCount }] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM users`;
+  if (userCount === 0) {
+    // Yangi baza: eski ma'lumotlar uchun bir martalik o'tkazmalar kerak emas
+    await sql`INSERT INTO app_meta (key) VALUES ('seed_muhammadqodir'), ('roles_v1') ON CONFLICT DO NOTHING`;
+  }
 
   // Bir martalik: Muhammadqodirni foydalanuvchi sifatida qo'shish (kirish paroli yo'q,
   // amallarni boshqa foydalanuvchi bajaradi)
@@ -152,11 +186,25 @@ async function createSchema(sql: postgres.TransactionSql) {
         ('Dilshodbek kassasi', ${ds?.id ?? first?.id ?? null}),
         ('Muhammadqodir kassasi', ${mq?.id ?? null})`;
   }
+  // Bir martalik: mavjud foydalanuvchilarga rol berish (egasi + sheriklar)
+  const [rolesDone] = await sql`SELECT 1 FROM app_meta WHERE key = 'roles_v1'`;
+  if (!rolesDone && userCount > 0) {
+    const [owner] = await sql<{ id: number }[]>`
+      SELECT id FROM users ORDER BY (name ILIKE '%dilshod%') DESC, id LIMIT 1`;
+    await sql`UPDATE users SET role = 'owner', can_expense = true, view_all = true, view_total = true, manage_staff = true
+      WHERE id = ${owner.id}`;
+    await sql`UPDATE users SET role = 'partner', can_expense = true, view_all = true, view_total = true
+      WHERE id <> ${owner.id}`;
+    await sql`UPDATE users SET can_login = false WHERE username = 'muhammadqodir'`;
+    await sql`INSERT INTO app_meta (key) VALUES ('roles_v1') ON CONFLICT DO NOTHING`;
+  }
+
   // Kassasiz eski yozuvlar birinchi kassaga tegishli bo'ladi
   const [mainBox] = await sql<{ id: number }[]>`SELECT id FROM cashboxes ORDER BY archived, id LIMIT 1`;
   await sql`UPDATE transactions SET cashbox_id = ${mainBox.id} WHERE cashbox_id IS NULL`;
   await sql`UPDATE debts SET cashbox_id = ${mainBox.id} WHERE cashbox_id IS NULL`;
   await sql`UPDATE debt_payments SET cashbox_id = ${mainBox.id} WHERE cashbox_id IS NULL`;
+
 
   const [{ count: catCount }] = await sql<{ count: number }[]>`
     SELECT count(*)::int AS count FROM categories`;
@@ -172,6 +220,12 @@ async function createSchema(sql: postgres.TransactionSql) {
       { name: "Boshqa chiqim", kind: "expense" },
     ];
     await sql`INSERT INTO categories ${sql(defaults, "name", "kind")}`;
+  }
+
+  // "Oylik" chiqim turi (tanlanganda xodim ro'yxati chiqadi)
+  const [salaryCat] = await sql`SELECT 1 FROM categories WHERE is_salary`;
+  if (!salaryCat) {
+    await sql`INSERT INTO categories (name, kind, is_salary) VALUES ('Oylik', 'expense', true)`;
   }
 
   const [{ count: ptCount }] = await sql<{ count: number }[]>`

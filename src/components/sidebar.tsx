@@ -3,15 +3,17 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { LayoutDashboard, Wallet, HandCoins, Settings, LogOut, Menu, X, PieChart } from "lucide-react";
+import { LayoutDashboard, Wallet, HandCoins, Settings, LogOut, Menu, X, PieChart, Users } from "lucide-react";
+import type { Perms } from "@/lib/auth";
 import { logoutAction } from "@/app/actions";
 
-const NAV = [
-  { href: "/", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/kassa", label: "Kassa", icon: Wallet },
-  { href: "/kirim-chiqim", label: "Kirim-chiqim", icon: PieChart },
-  { href: "/qarzlar", label: "Qarzlar", icon: HandCoins },
-  { href: "/sozlamalar", label: "Sozlamalar", icon: Settings },
+const NAV: { href: string; label: string; icon: typeof Wallet; show: (p: Perms) => boolean }[] = [
+  { href: "/", label: "Dashboard", icon: LayoutDashboard, show: (p) => p.viewAll },
+  { href: "/kassa", label: "Kassa", icon: Wallet, show: () => true },
+  { href: "/kirim-chiqim", label: "Kirim-chiqim", icon: PieChart, show: (p) => p.viewAll },
+  { href: "/qarzlar", label: "Qarzlar", icon: HandCoins, show: (p) => p.isManager },
+  { href: "/xodimlar", label: "Xodimlar", icon: Users, show: (p) => p.manageStaff },
+  { href: "/sozlamalar", label: "Sozlamalar", icon: Settings, show: () => true },
 ];
 
 function Logo({ small = false }: { small?: boolean }) {
@@ -26,7 +28,7 @@ function Logo({ small = false }: { small?: boolean }) {
   );
 }
 
-export function Sidebar({ userName }: { userName: string }) {
+export function Sidebar({ userName, perms }: { userName: string; perms: Perms }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
@@ -41,7 +43,7 @@ export function Sidebar({ userName }: { userName: string }) {
         </div>
       </div>
       <nav className="flex flex-1 flex-col gap-1.5">
-        {NAV.map(({ href, label, icon: Icon }) => (
+        {NAV.filter((n) => n.show(perms)).map(({ href, label, icon: Icon }) => (
           <Link
             key={href}
             href={href}

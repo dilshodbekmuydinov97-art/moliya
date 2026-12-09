@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { SlidersHorizontal } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
+import { requirePerm } from "@/lib/auth";
 import { DonutChart, type Slice } from "@/components/donut-chart";
 import { getFlows, listAllCategories, listCashboxes, type Breakdown } from "@/lib/data";
 import { dateLabel, formatMoney, monthRange, shiftMonth, todayISO } from "@/lib/format";
@@ -58,6 +59,7 @@ function Chip({ name, value, label, checked, tone }: { name: string; value: numb
 }
 
 export default async function FlowsPage({ searchParams }: { searchParams: Promise<SP> }) {
+  await requirePerm((p) => p.viewAll);
   const sp = await searchParams;
   const today = todayISO();
   const monthStart = `${today.slice(0, 7)}-01`;

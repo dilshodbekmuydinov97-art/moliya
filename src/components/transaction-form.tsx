@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { FormState } from "@/app/actions";
 import { useActionForm } from "./use-action-form";
 
 type Option = { id: number; name: string };
-type Cat = Option & { kind: "income" | "expense" };
+type Cat = Option & { kind: "income" | "expense"; is_salary?: boolean; bonus_percent?: number };
+export type EmployeeOption = Option & { balance: number };
 
 export type TxInitial = {
   id: number;
@@ -17,6 +18,7 @@ export type TxInitial = {
   note: string;
   cashbox_id: number;
   counterparty: string;
+  employee_id: number | null;
 };
 
 const fmt = (digits: string) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
@@ -34,6 +36,9 @@ export function TransactionForm({
   defaultCashboxId,
   onSuccess,
   onCancel,
+  employees = [],
+  allowExpense = true,
+  showBonus = false,
 }: {
   action: (s: FormState, fd: FormData) => Promise<FormState>;
   categories: Cat[];
@@ -47,16 +52,34 @@ export function TransactionForm({
   defaultCashboxId?: number;
   onSuccess?: () => void;
   onCancel?: () => void;
+  employees?: EmployeeOption[];
+  allowExpense?: boolean;
+  showBonus?: boolean;
 }) {
   const { state, pending, formProps } = useActionForm(action, { onSuccess });
-  const [kind, setKind] = useState<"income" | "expense">(initial?.kind ?? defaultKind);
+  const [kind, setKind] = useState<"income" | "expense">(initial?.kind ?? (allowExpense ? defaultKind : "income"));
   const cats = categories.filter((c) => c.kind === kind);
+  const [catId, setCatId] = useState<string>(initial ? String(initial.category_id) : "");
+  const cat = cats.find((c) => String(c.id) === catId);
+  const isSalary = Boolean(cat?.is_salary);
+  const [employeeId, setEmployeeId] = useState<string>(initial?.employee_id ? String(initial.employee_id) : "");
+  const amountRef = useRef<HTMLInputElement>(null);
+  const [amountText, setAmountText] = useState(initial ? fmt(String(initial.amount)) : "");
+  const amountNum = Number(amountText.replace(/[^\d]/g, "")) || 0;
+
+  const pickEmployee = (id: string) => {
+    setEmployeeId(id);
+    const e = employees.find((x) => String(x.id) === id);
+    // Oylik summasi: fix + bonuslar − to'langan (xodim balansi)
+    if (e && !initial) setAmountText(fmt(String(Math.max(e.balance, 0))));
+  };
 
   return (
     <form {...formProps} className="space-y-4">
       {initial && <input type="hidden" name="id" value={initial.id} />}
       <input type="hidden" name="kind" value={kind} />
 
+      {allowExpense && (
       <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1" role="radiogroup" aria-label="Turi">
         {(["income", "expense"] as const).map((k) => (
           <button
@@ -64,7 +87,10 @@ export function TransactionForm({
             type="button"
             role="radio"
             aria-checked={kind === k}
-            onClick={() => setKind(k)}
+            onClick={() => {
+              setKind(k);
+              setCatId("");
+            }}
             className={`flex items-center justify-center gap-2 rounded-md py-2 text-sm font-medium transition ${
               kind === k ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"
             }`}
@@ -74,6 +100,7 @@ export function TransactionForm({
           </button>
         ))}
       </div>
+      )}
 
       <div>
         <label htmlFor="amount" className="label">Summa (so&apos;m)</label>
@@ -84,11 +111,9 @@ export function TransactionForm({
           autoComplete="off"
           required
           placeholder="0"
-          defaultValue={initial ? fmt(String(initial.amount)) : ""}
-          onInput={(e) => {
-            const el = e.currentTarget;
-            el.value = fmt(el.value.replace(/[^\d]/g, "").replace(/^0+/, ""));
-          }}
+          ref={amountRef}
+          value={amountText}
+          onChange={(e) => setAmountText(fmt(e.currentTarget.value.replace(/[^\d]/g, "").replace(/^0+/, "")))}
           className="input tabular text-lg font-semibold"
         />
       </div>
@@ -97,11 +122,11 @@ export function TransactionForm({
         <div>
           <label htmlFor="category_id" className="label">{kind === "income" ? "Kirim turi" : "Chiqim turi"}</label>
           <select
-            key={kind}
             id="category_id"
             name="category_id"
             required
-            defaultValue={initial && initial.kind === kind ? initial.category_id : ""}
+            value={catId}
+            onChange={(e) => setCatId(e.target.value)}
             className="input"
           >
             <option value="" disabled>Tanlang…</option>
@@ -147,6 +172,26 @@ export function TransactionForm({
         </div>
       </div>
 
+      {showBonus && kind === "income" && cat && (cat.bonus_percent ?? 0) > 0 && amountNum > 0 && (
+        <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+          Bonusingiz: <b>{fmt(String(Math.round((amountNum * (cat.bonus_percent ?? 0)) / 100)))} so&apos;m</b> ({cat.bonus_percent}%)
+        </p>
+      )}
+
+      {isSalary ? (
+        <div>
+          <label htmlFor="employee_id" className="label">Xodim</label>
+          <select id="employee_id" name="employee_id" required value={employeeId} onChange={(e) => pickEmployee(e.target.value)} className="input">
+            <option value="" disabled>Xodimni tanlang…</option>
+            {employees.map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.name} — hisobida {fmt(String(Math.max(e.balance, 0)))} so&apos;m
+              </option>
+            ))}
+          </select>
+          {employees.length === 0 && <p className="mt-1 text-xs text-amber-700">Hali xodim qo&apos;shilmagan.</p>}
+        </div>
+      ) : (
       <div>
         <label htmlFor="counterparty" className="label">
           Kim <span className="font-normal text-slate-400">(ixtiyoriy)</span>
@@ -167,6 +212,7 @@ export function TransactionForm({
           ))}
         </datalist>
       </div>
+      )}
 
       <div>
         <label htmlFor="note" className="label">Izoh</label>

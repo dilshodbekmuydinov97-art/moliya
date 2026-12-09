@@ -1,17 +1,17 @@
 import { PageHeader } from "@/components/page-header";
 import { listCashboxes, listCategories, listPaymentTypes, listUsers, type Category } from "@/lib/data";
-import { requireUser } from "@/lib/auth";
-import { dateLabel, formatMoney } from "@/lib/format";
+import { permsOf, requireUser } from "@/lib/auth";
+import Link from "next/link";
+import { BonusForm } from "@/components/bonus-form";
+import { formatMoney } from "@/lib/format";
 import { CashboxEdit, CashboxForm } from "@/components/cashbox-form";
 import {
   addCategoryAction,
   addPaymentTypeAction,
-  addUserAction,
   changePasswordAction,
   deleteCashboxAction,
   deleteCategoryAction,
   deletePaymentTypeAction,
-  deleteUserAction,
 } from "@/app/actions";
 import { InlineForm } from "@/components/inline-form";
 import { ConfirmDelete } from "@/components/confirm-delete";
@@ -43,10 +43,14 @@ function CategoryList({ items, kind }: { items: Category[]; kind: "income" | "ex
         {items.length === 0 && <li className="px-3 py-3 text-sm text-slate-400">Hali tur qo&apos;shilmagan</li>}
         {items.map((c) => (
           <li key={c.id} className="flex items-center gap-3 px-3 py-2">
-            <span className={`h-2 w-2 rounded-full ${kind === "income" ? "bg-income" : "bg-expense"}`} />
-            <span className="flex-1 text-sm">{c.name}</span>
-            <span className="text-xs text-slate-400">{usedHint(c.used)}</span>
-            <ConfirmDelete action={deleteCategoryAction} id={c.id} message={deleteMessage(c.name, c.used)} />
+            <span className={`h-2 w-2 shrink-0 rounded-full ${kind === "income" ? "bg-income" : "bg-expense"}`} />
+            <span className="min-w-0 flex-1 text-sm">
+              {c.name}
+              {c.is_salary && <span className="ml-1.5 rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-500">xodim tanlanadi</span>}
+              <span className="block text-xs text-slate-400">{usedHint(c.used)}</span>
+            </span>
+            {kind === "income" && <BonusForm id={c.id} value={c.bonus_percent} />}
+            {!c.is_salary && <ConfirmDelete action={deleteCategoryAction} id={c.id} message={deleteMessage(c.name, c.used)} />}
           </li>
         ))}
       </ul>
@@ -59,8 +63,33 @@ function CategoryList({ items, kind }: { items: Category[]; kind: "income" | "ex
   );
 }
 
+function PasswordSection() {
+  return (
+    <Section title="Parolni o'zgartirish" description="O'zingizning parolingizni yangilang.">
+      <InlineForm
+        action={changePasswordAction}
+        stack
+        submitLabel="Yangilash"
+        fields={[
+          { name: "current", placeholder: "Joriy parol", type: "password", autoComplete: "current-password" },
+          { name: "next", placeholder: "Yangi parol", type: "password", autoComplete: "new-password" },
+        ]}
+      />
+    </Section>
+  );
+}
+
 export default async function SettingsPage() {
   const me = await requireUser();
+  const perms = permsOf(me);
+  if (!perms.manageStaff) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Sozlamalar" description="Hisobingiz sozlamalari." />
+        <div className="max-w-lg"><PasswordSection /></div>
+      </div>
+    );
+  }
   const [categories, paymentTypes, users, cashboxes] = await Promise.all([
     listCategories(),
     listPaymentTypes(),
@@ -73,10 +102,10 @@ export default async function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Sozlamalar" description="Kirim, chiqim va tranzaksiya turlari hamda foydalanuvchilar." />
+      <PageHeader title="Sozlamalar" description="Kirim, chiqim va tranzaksiya turlari, xodim bonuslari va kassalar." />
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <Section title="Kirim turlari" description="Pul qaysi yo'nalishlardan kirishi (masalan: Sotuv, Xizmatlar).">
+        <Section title="Kirim turlari" description="Pul qaysi yo'nalishlardan kirishi. Bonus % — xodim shu turdagi kirim kiritsa, summaning shu foizi uning balansiga yoziladi (kassadan ayrilmaydi).">
           <CategoryList items={incomeCats} kind="income" />
         </Section>
         <Section title="Chiqim turlari" description="Pul qaysi yo'nalishlarga sarflanishi (masalan: Ijara, Ish haqi).">
@@ -101,42 +130,11 @@ export default async function SettingsPage() {
           <InlineForm action={addPaymentTypeAction} fields={[{ name: "name", placeholder: "Yangi tranzaksiya turi" }]} />
         </Section>
 
-        <Section title="Foydalanuvchilar" description="Tizimga kira oladigan odamlar. Har biri o'z login va paroli bilan kiradi.">
-          <ul className="mb-4 divide-y divide-slate-100 rounded-lg border border-slate-200">
-            {users.map((u) => (
-              <li key={u.id} className="flex items-center gap-3 px-3 py-2.5">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-sm font-semibold text-slate-600">
-                  {u.name.slice(0, 1).toUpperCase()}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-medium">
-                    {u.name} {u.id === me.id && <span className="font-normal text-slate-400">(siz)</span>}
-                  </div>
-                  <div className="text-xs text-slate-500">@{u.username} · {dateLabel(u.created_at)} dan</div>
-                </div>
-                {u.id !== me.id && u.debts > 0 && (
-                  <span className="text-xs text-slate-400" title="Nomida qarz bor foydalanuvchini o'chirib bo'lmaydi">Nomida qarz bor</span>
-                )}
-                {u.id !== me.id && u.debts === 0 && (
-                  <ConfirmDelete
-                    action={deleteUserAction}
-                    id={u.id}
-                    message={`${u.name} tizimdan o'chirilsinmi? U endi kira olmaydi. Uning kiritgan yozuvlari saqlanib qoladi.`}
-                  />
-                )}
-              </li>
-            ))}
-          </ul>
-          <h3 className="mb-2 text-sm font-medium text-slate-700">Yangi foydalanuvchi qo&apos;shish</h3>
-          <InlineForm
-            action={addUserAction}
-            stack
-            fields={[
-              { name: "name", placeholder: "Ismi" },
-              { name: "username", placeholder: "Login (lotincha)" },
-              { name: "password", placeholder: "Parol (kamida 6 belgi)", type: "password", autoComplete: "new-password" },
-            ]}
-          />
+        <Section title="Xodimlar" description="Xodim qo'shish, fix oylik, bonuslar va ruxsatlar alohida bo'limda.">
+          <p className="mb-4 text-sm text-slate-600">
+            Tizimda {users.length} ta foydalanuvchi: {users.filter((u) => u.role === "staff").length} ta xodim.
+          </p>
+          <Link href="/xodimlar" className="btn-primary">Xodimlar bo&apos;limiga o&apos;tish</Link>
         </Section>
       </div>
 
@@ -163,17 +161,7 @@ export default async function SettingsPage() {
           <CashboxForm users={userOptions} />
         </Section>
 
-        <Section title="Parolni o'zgartirish" description="O'zingizning parolingizni yangilang.">
-          <InlineForm
-            action={changePasswordAction}
-            stack
-            submitLabel="Yangilash"
-            fields={[
-              { name: "current", placeholder: "Joriy parol", type: "password", autoComplete: "current-password" },
-              { name: "next", placeholder: "Yangi parol", type: "password", autoComplete: "new-password" },
-            ]}
-          />
-        </Section>
+        <PasswordSection />
       </div>
     </div>
   );

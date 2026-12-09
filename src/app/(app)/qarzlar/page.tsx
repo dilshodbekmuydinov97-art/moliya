@@ -1,6 +1,6 @@
 import { PageHeader } from "@/components/page-header";
 import { CalendarClock } from "lucide-react";
-import { requireUser } from "@/lib/auth";
+import { requirePerm } from "@/lib/auth";
 import { listCashboxes, listDebts, listUsers, type Debt } from "@/lib/data";
 import { dateLabel, formatMoney, todayISO } from "@/lib/format";
 import { deleteDebtAction, deleteDebtPaymentAction } from "@/app/actions";
@@ -96,7 +96,7 @@ function DebtCard({ d, today, cashboxes }: { d: Debt; today: string; cashboxes: 
 }
 
 export default async function DebtsPage() {
-  const me = await requireUser();
+  const { user: me } = await requirePerm((p) => p.isManager);
   const [debts, users, boxes] = await Promise.all([listDebts(), listUsers(), listCashboxes()]);
   const cashboxes = boxes.map((k) => ({ id: k.id, name: k.name }));
   const today = todayISO();

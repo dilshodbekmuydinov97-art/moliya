@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowDownRight, ArrowUpRight, HandCoins, PiggyBank, TrendingDown, TrendingUp } from "lucide-react";
 import { getDashboard } from "@/lib/data";
-import { requireUser } from "@/lib/auth";
+import { requirePerm } from "@/lib/auth";
 import { currentMonth, dateLabel, formatCompact, formatMoney, isValidMonth, monthLabel } from "@/lib/format";
 import { MonthPicker } from "@/components/month-picker";
 import { MonthlyChart } from "@/components/monthly-chart";
@@ -68,7 +68,8 @@ function Stat({
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ oy?: string }> }) {
   const { oy } = await searchParams;
   const month = isValidMonth(oy) ? oy : currentMonth();
-  const [d, me] = await Promise.all([getDashboard(month), requireUser()]);
+  const { user: me } = await requirePerm((p) => p.viewAll);
+  const d = await getDashboard(month);
   const profit = d.income - d.expense;
 
   return (
