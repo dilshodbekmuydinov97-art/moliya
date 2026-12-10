@@ -320,7 +320,7 @@ export async function deleteCashboxAction(fd: FormData) {
   if (count <= 1) return;
   const boxes = await listCashboxes();
   const box = boxes.find((b) => b.id === id);
-  if (!box || box.balance !== 0) return;
+  if (!box || box.is_main || box.balance !== 0) return;
   if (box.used > 0) await sql`UPDATE cashboxes SET archived = true WHERE id = ${id}`;
   else await sql`DELETE FROM cashboxes WHERE id = ${id}`;
   refreshAll();

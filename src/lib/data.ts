@@ -277,6 +277,8 @@ export type Cashbox = {
   owner_id: number | null;
   owner_name: string | null;
   owner_role: string | null;
+  /** Umumiy kassa (tushum kassasi) */
+  is_main: boolean;
   balance: number;
   /** Tasdiqlanishini kutayotgan chiquvchi o'tkazmalar */
   pending_out: number;
@@ -288,7 +290,7 @@ export async function listCashboxes(ids?: number[]): Promise<Cashbox[]> {
   const sql = await db();
   if (ids && ids.length === 0) return [];
   return sql<Cashbox[]>`
-    SELECT k.id, k.name, k.owner_id, u.name AS owner_name, u.role AS owner_role,
+    SELECT k.id, k.name, k.owner_id, u.name AS owner_name, u.role AS owner_role, k.is_main,
       coalesce((SELECT sum(amount) FROM cash_transfers WHERE from_id = k.id AND status = 'pending'), 0)::float8 AS pending_out,
       (coalesce((SELECT sum(CASE WHEN kind = 'income' THEN amount ELSE -amount END) FROM transactions WHERE cashbox_id = k.id), 0)
         + coalesce((SELECT sum(amount) FROM cash_transfers WHERE to_id = k.id AND status = 'approved'), 0)
@@ -301,7 +303,7 @@ export async function listCashboxes(ids?: number[]): Promise<Cashbox[]> {
         + (SELECT count(*) FROM debt_payments WHERE cashbox_id = k.id))::int AS used
     FROM cashboxes k LEFT JOIN users u ON u.id = k.owner_id
     WHERE NOT k.archived ${ids ? sql`AND k.id IN ${sql(ids)}` : sql``}
-    ORDER BY (u.role = 'staff') NULLS FIRST, k.id`;
+    ORDER BY k.is_main DESC, (u.role = 'staff') NULLS FIRST, k.id`;
 }
 
 /** Kassa jadvalidagi bitta qator: kirim/chiqim, ko'chirish yoki qarz harakati. */

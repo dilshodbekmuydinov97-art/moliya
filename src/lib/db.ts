@@ -151,6 +151,8 @@ async function createSchema(sql: postgres.TransactionSql) {
   await sql`ALTER TABLE cash_transfers ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'approved'`;
   await sql`ALTER TABLE cash_transfers ADD COLUMN IF NOT EXISTS approved_by INTEGER REFERENCES users(id) ON DELETE SET NULL`;
   await sql`ALTER TABLE cash_transfers ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ`;
+  // Umumiy kassa: tushum shu yerga kiritiladi, keyin sheriklar kassasiga ko'chiriladi
+  await sql`ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS is_main BOOLEAN NOT NULL DEFAULT false`;
 
   const [{ count: userCount }] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM users`;
   if (userCount === 0) {
@@ -222,6 +224,29 @@ async function createSchema(sql: postgres.TransactionSql) {
     await sql`INSERT INTO categories ${sql(defaults, "name", "kind")}`;
   }
 
+  // Umumiy kassa alohida kassa bo'ladi. Bir martalik: shu paytgacha Dilshodbek kassasida
+  // turgan pul (barcha yozuvlari bilan) umumiy kassaga tegishli deb o'tkaziladi.
+  const [mainExists] = await sql`SELECT 1 FROM cashboxes WHERE is_main`;
+  if (!mainExists) {
+    const [owner] = await sql<{ id: number }[]>`SELECT id FROM users WHERE role = 'owner' ORDER BY id LIMIT 1`;
+    const [main] = await sql<{ id: number }[]>`
+      INSERT INTO cashboxes (name, owner_id, is_main) VALUES ('Umumiy kassa', ${owner?.id ?? null}, true) RETURNING id`;
+    const [moved] = await sql`SELECT 1 FROM app_meta WHERE key = 'main_box_v1'`;
+    if (!moved && userCount > 0 && owner) {
+      const [ds] = await sql<{ id: number }[]>`
+        SELECT k.id FROM cashboxes k
+        WHERE NOT k.archived AND NOT k.is_main AND k.owner_id = ${owner.id}
+        ORDER BY (k.name ILIKE '%dilshod%') DESC, k.id LIMIT 1`;
+      if (ds) {
+        await sql`UPDATE transactions SET cashbox_id = ${main.id} WHERE cashbox_id = ${ds.id}`;
+        await sql`UPDATE debts SET cashbox_id = ${main.id} WHERE cashbox_id = ${ds.id}`;
+        await sql`UPDATE debt_payments SET cashbox_id = ${main.id} WHERE cashbox_id = ${ds.id}`;
+        await sql`UPDATE cash_transfers SET from_id = ${main.id} WHERE from_id = ${ds.id}`;
+        await sql`UPDATE cash_transfers SET to_id = ${main.id} WHERE to_id = ${ds.id}`;
+      }
+    }
+    await sql`INSERT INTO app_meta (key) VALUES ('main_box_v1') ON CONFLICT DO NOTHING`;
+  }
   // "Oylik" chiqim turi (tanlanganda xodim ro'yxati chiqadi)
   const [salaryCat] = await sql`SELECT 1 FROM categories WHERE is_salary`;
   if (!salaryCat) {

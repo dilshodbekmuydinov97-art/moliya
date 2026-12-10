@@ -111,12 +111,14 @@ export async function requirePerm(check?: (p: Perms) => boolean, fallback = "/ka
 export async function cashboxAccess(user: SessionUser) {
   const p = permsOf(user);
   const sql = await db();
-  const boxes = await sql<{ id: number; owner_id: number | null }[]>`
-    SELECT id, owner_id FROM cashboxes WHERE NOT archived ORDER BY id`;
+  const boxes = await sql<{ id: number; owner_id: number | null; is_main: boolean }[]>`
+    SELECT id, owner_id, is_main FROM cashboxes WHERE NOT archived ORDER BY id`;
   const own = boxes.filter((b) => b.owner_id === user.id).map((b) => b.id);
   const all = boxes.map((b) => b.id);
+  // Umumiy kassani "umumiy kassani ko'rish" ruxsati bor foydalanuvchi ham ko'radi
+  const main = boxes.filter((b) => b.is_main && p.viewTotal && !own.includes(b.id)).map((b) => b.id);
   return {
-    visible: p.viewAll ? all : own,
+    visible: p.viewAll ? all : [...main, ...own],
     operable: p.isManager ? all : own,
   };
 }

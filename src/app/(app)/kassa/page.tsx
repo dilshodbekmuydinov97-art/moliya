@@ -83,7 +83,8 @@ export default async function KassaPage({ searchParams }: { searchParams: Promis
   ]);
   const cashboxes = allBoxes.filter((k) => access.visible.includes(k.id));
   const selected = cashboxes.find((k) => k.id === f.cashboxId);
-  const total = allBoxes.reduce((a, k) => a + k.balance, 0);
+  const mainBox = cashboxes.find((k) => k.is_main);
+  const otherBoxes = cashboxes.filter((k) => !k.is_main);
   // Ishorani kim nuqtai nazaridan hisoblash: tanlangan kassa yoki foydalanuvchining kassalari
   const perspective = f.cashboxId ? [f.cashboxId] : restricted ? access.visible : undefined;
   const myPending = pending.filter((x) => perms.isOwner || x.to_owner_id === me.id);
@@ -187,27 +188,40 @@ export default async function KassaPage({ searchParams }: { searchParams: Promis
         )}
 
         <aside className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {perms.viewTotal && (
-          <Link
-            href={`/kassa?${params({ kassa: undefined })}`}
-            className={`relative flex flex-col justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-navy via-navy-2 to-navy-3 p-5 text-white shadow-lg shadow-blue-950/20 transition ${
-              !selected ? "ring-4 ring-navy-3/30" : "opacity-90 hover:opacity-100"
-            }`}
-          >
-            <div className="pointer-events-none absolute -top-12 -right-12 h-36 w-36 rounded-full bg-white/10" />
-            <div className="relative flex items-center gap-2 text-sm text-blue-200">
-              <Landmark size={16} /> Umumiy kassa
+          {mainBox && (
+            <div
+              className={`relative overflow-hidden rounded-2xl bg-gradient-to-br from-navy via-navy-2 to-navy-3 p-5 text-white shadow-lg shadow-blue-950/20 transition ${
+                selected?.id === mainBox.id ? "ring-4 ring-navy-3/40" : ""
+              }`}
+            >
+              <div className="pointer-events-none absolute -top-12 -right-12 h-36 w-36 rounded-full bg-white/10" />
+              <div className="relative flex gap-4">
+                <Link href={`/kassa?${params({ kassa: String(mainBox.id) })}`} className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 text-sm text-blue-200">
+                    <Landmark size={16} /> {mainBox.name}
+                  </div>
+                  <div className={`tabular mt-2 text-2xl font-extrabold tracking-tight whitespace-nowrap ${mainBox.balance < 0 ? "text-rose-300" : ""}`}>
+                    {mainBox.balance < 0 ? "−" : ""}
+                    {formatMoney(Math.abs(mainBox.balance)).replace(" so'm", "")}{" "}
+                    <span className="text-sm font-semibold text-blue-200">so&apos;m</span>
+                  </div>
+                  <div className="mt-1 text-xs text-blue-200">Tushum kassasi · ishlatilgan pul sheriklar kassasiga ko&apos;chiriladi</div>
+                  {mainBox.pending_out > 0 && (
+                    <div className="mt-2 inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2 py-0.5 text-xs font-semibold text-amber-200">
+                      <Clock size={12} /> Tasdiqlanmoqda: {formatMoney(mainBox.pending_out)}
+                    </div>
+                  )}
+                  <div className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-blue-200 hover:text-white">
+                    {selected?.id === mainBox.id ? "Tanlangan" : "Yozuvlarini ko'rish"} <ArrowRight size={13} />
+                  </div>
+                </Link>
+                {access.operable.includes(mainBox.id) && (
+                  <div className="w-32 shrink-0">
+                    <KassaActions cashbox={{ id: mainBox.id, name: mainBox.name }} data={formData} available={mainBox.balance - mainBox.pending_out} />
+                  </div>
+                )}
+              </div>
             </div>
-            <div className="tabular relative mt-2 text-3xl font-extrabold tracking-tight">
-              {formatMoney(total).replace(" so'm", "")} <span className="text-base font-semibold text-blue-200">so&apos;m</span>
-            </div>
-            <div className="relative mt-1 text-xs text-blue-200">{allBoxes.length} ta kassa jami · {!selected ? "barcha yozuvlar ko'rsatilmoqda" : "hammasini ko'rish"}</div>
-          </Link>
-          )}
-          {!perms.viewTotal && cashboxes.length > 1 && selected && (
-            <Link href={`/kassa?${params({ kassa: undefined })}`} className="card flex items-center justify-center p-5 text-sm font-semibold text-slate-500 hover:text-navy">
-              Barcha kassalarim yozuvlarini ko&apos;rish
-            </Link>
           )}
           {cashboxes.length === 0 && (
             <div className="card p-6 text-sm text-slate-500 md:col-span-2 xl:col-span-3">
@@ -215,7 +229,7 @@ export default async function KassaPage({ searchParams }: { searchParams: Promis
             </div>
           )}
 
-          {cashboxes.map((k) => {
+          {otherBoxes.map((k) => {
             const active = selected?.id === k.id;
             return (
               <div
@@ -261,7 +275,18 @@ export default async function KassaPage({ searchParams }: { searchParams: Promis
         <section className="min-w-0 space-y-4">
           <div className="card flex flex-col gap-3 p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <MonthPicker month={f.month} basePath="/kassa" params={keepParams} />
+              <div className="flex flex-wrap items-center gap-2">
+                <MonthPicker month={f.month} basePath="/kassa" params={keepParams} />
+                {selected && cashboxes.length > 1 && (
+                  <Link
+                    href={`/kassa?${params({ kassa: undefined })}`}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200"
+                    title="Barcha kassalar yozuvlarini ko'rish"
+                  >
+                    {selected.name} <X size={13} />
+                  </Link>
+                )}
+              </div>
               <div className="flex w-full items-center gap-2 sm:w-auto">
                 <Suspense>
                   <SearchBox placeholder="Kim, tur yoki izoh bo'yicha" />
