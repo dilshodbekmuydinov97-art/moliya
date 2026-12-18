@@ -3,7 +3,17 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { currentMonth, monthLabel, shiftMonth } from "@/lib/format";
 
 /** Oy tanlagich: ‹ Dekabr 2026 › */
-export function MonthPicker({ month, basePath, params = {} }: { month: string; basePath: string; params?: Record<string, string> }) {
+export function MonthPicker({
+  month,
+  basePath,
+  params = {},
+  allowFuture = false,
+}: {
+  month: string;
+  basePath: string;
+  params?: Record<string, string>;
+  allowFuture?: boolean;
+}) {
   const href = (m: string) => `${basePath}?${new URLSearchParams({ ...params, oy: m }).toString()}`;
   const isCurrent = month === currentMonth();
   return (
@@ -21,8 +31,8 @@ export function MonthPicker({ month, basePath, params = {} }: { month: string; b
         <Link
           href={href(shiftMonth(month, 1))}
           aria-label="Keyingi oy"
-          aria-disabled={isCurrent}
-          className={`rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-navy ${isCurrent ? "pointer-events-none opacity-30" : ""}`}
+          aria-disabled={isCurrent && !allowFuture}
+          className={`rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-navy ${isCurrent && !allowFuture ? "pointer-events-none opacity-30" : ""}`}
         >
           <ChevronRight size={16} />
         </Link>

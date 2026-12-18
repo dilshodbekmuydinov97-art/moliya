@@ -8,11 +8,14 @@ export function ConfirmDelete({
   id,
   message,
   label = "O'chirish",
+  extra = {},
 }: {
   action: (fd: FormData) => Promise<void>;
   id: number;
   message: string;
   label?: string;
+  /** Qo'shimcha yashirin maydonlar */
+  extra?: Record<string, string>;
 }) {
   return (
     <form
@@ -22,6 +25,9 @@ export function ConfirmDelete({
       }}
     >
       <input type="hidden" name="id" value={id} />
+      {Object.entries(extra).map(([k, v]) => (
+        <input key={k} type="hidden" name={k} value={v} />
+      ))}
       <button
         type="submit"
         title={label}

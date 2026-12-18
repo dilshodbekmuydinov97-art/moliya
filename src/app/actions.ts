@@ -654,3 +654,110 @@ export async function deleteDebtPaymentAction(fd: FormData) {
   await sql`DELETE FROM debt_payments WHERE id = ${id}`;
   refreshAll();
 }
+
+/* ---------------- Xarajatlar kalendari (faqat reja, kassaga yozilmaydi) ---------------- */
+
+export async function addExpenseTypeAction(_: FormState, fd: FormData): Promise<FormState> {
+  if (!(await allowed((p) => p.isManager))) return { error: NO_ACCESS };
+  const name = str(fd, "name");
+  if (!name) return { error: "Nomini kiriting." };
+  if (name.length > 60) return { error: "Nomi juda uzun." };
+  const sql = await db();
+  const [dup] = await sql`SELECT 1 FROM expense_types WHERE lower(name) = lower(${name}) AND NOT archived`;
+  if (dup) return { error: "Bu tur ro'yxatda bor." };
+  await sql`INSERT INTO expense_types (name) VALUES (${name})`;
+  refreshAll();
+  return { ok: "Tur qo'shildi." };
+}
+
+export async function deleteExpenseTypeAction(fd: FormData) {
+  if (!(await allowed((p) => p.isManager))) return;
+  const id = Number(fd.get("id"));
+  if (!Number.isInteger(id)) return;
+  const sql = await db();
+  const [used] = await sql`SELECT 1 FROM planned_expenses WHERE type_id = ${id} LIMIT 1`;
+  if (used) await sql`UPDATE expense_types SET archived = true WHERE id = ${id}`;
+  else await sql`DELETE FROM expense_types WHERE id = ${id}`;
+  refreshAll();
+}
+
+export async function savePlannedExpenseAction(_: FormState, fd: FormData): Promise<FormState> {
+  const ok = await allowed((p) => p.isManager);
+  if (!ok) return { error: NO_ACCESS };
+  const id = Number(str(fd, "id")) || null;
+  const title = str(fd, "title");
+  const amount = parseAmount(str(fd, "amount"));
+  const ownerId = Number(str(fd, "owner_id")) || null;
+  const typeId = Number(str(fd, "type_id")) || null;
+  const recurrence = str(fd, "recurrence") === "monthly" ? "monthly" : "once";
+  const dueDate = str(fd, "due_date");
+  const note = str(fd, "note");
+  if (!title) return { error: "Xarajat nomini kiriting." };
+  if (title.length > 100) return { error: "Nomi juda uzun." };
+  if (amount === null) return { error: "Summani to'g'ri kiriting." };
+  if (!isValidDate(dueDate)) return { error: "Sanani tanlang." };
+  if (note.length > 500) return { error: "Izoh juda uzun." };
+  if (!ownerId) return { error: "Kimga tegishli ekanini tanlang." };
+  const sql = await db();
+  const [o] = await sql`SELECT 1 FROM expense_owners WHERE id = ${ownerId}`;
+  if (!o) return { error: "Kimga tegishli ekanini tanlang." };
+  if (typeId) {
+    const [t] = await sql`SELECT 1 FROM expense_types WHERE id = ${typeId}`;
+    if (!t) return { error: "Xarajat turi topilmadi." };
+  }
+  if (id) {
+    const [u] = await sql`
+      UPDATE planned_expenses SET title = ${title}, amount = ${amount}, owner_id = ${ownerId}, type_id = ${typeId},
+        recurrence = ${recurrence}, due_date = ${dueDate}, note = ${note}
+      WHERE id = ${id} RETURNING id`;
+    if (!u) return { error: "Xarajat topilmadi." };
+  } else {
+    await sql`
+      INSERT INTO planned_expenses (title, amount, owner_id, type_id, recurrence, due_date, note, created_by)
+      VALUES (${title}, ${amount}, ${ownerId}, ${typeId}, ${recurrence}, ${dueDate}, ${note}, ${ok.user.id})`;
+  }
+  refreshAll();
+  return { ok: id ? "Saqlandi." : "Xarajat kalendarga qo'shildi." };
+}
+
+/** Ptichka: xarajatni shu oy uchun "yopildi" deb belgilash yoki belgini olib tashlash. */
+export async function togglePlannedExpenseAction(fd: FormData) {
+  const ok = await allowed((p) => p.isManager);
+  if (!ok) return;
+  const planId = Number(fd.get("plan_id"));
+  const month = String(fd.get("month") ?? "");
+  if (!Number.isInteger(planId) || !isValidMonth(month)) return;
+  const sql = await db();
+  const [removed] = await sql`DELETE FROM planned_expense_payments WHERE plan_id = ${planId} AND month = ${month} RETURNING id`;
+  if (!removed) {
+    const [plan] = await sql<{ amount: number }[]>`SELECT amount::float8 AS amount FROM planned_expenses WHERE id = ${planId}`;
+    if (!plan) return;
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tashkent" }).format(new Date());
+    await sql`
+      INSERT INTO planned_expense_payments (plan_id, month, amount, paid_on, paid_by)
+      VALUES (${planId}, ${month}, ${plan.amount}, ${today}, ${ok.user.id}) ON CONFLICT DO NOTHING`;
+  }
+  refreshAll();
+}
+
+/** Bir martalik xarajat o'chiriladi; har oylik xarajat tanlangan oydan boshlab to'xtatiladi. */
+export async function stopPlannedExpenseAction(fd: FormData) {
+  if (!(await allowed((p) => p.isManager))) return;
+  const id = Number(fd.get("id"));
+  const month = String(fd.get("month") ?? "");
+  if (!Number.isInteger(id)) return;
+  const sql = await db();
+  const [p] = await sql<{ recurrence: string; start: string }[]>`
+    SELECT recurrence, to_char(due_date, 'YYYY-MM') AS start FROM planned_expenses WHERE id = ${id}`;
+  if (!p) return;
+  if (p.recurrence === "once" || !isValidMonth(month) || month <= p.start) {
+    await sql`DELETE FROM planned_expenses WHERE id = ${id}`;
+  } else {
+    const [y, m] = month.split("-").map(Number);
+    const prev = new Date(Date.UTC(y, m - 2, 1));
+    const endMonth = `${prev.getUTCFullYear()}-${String(prev.getUTCMonth() + 1).padStart(2, "0")}`;
+    await sql`UPDATE planned_expenses SET end_month = ${endMonth} WHERE id = ${id}`;
+    await sql`DELETE FROM planned_expense_payments WHERE plan_id = ${id} AND month > ${endMonth}`;
+  }
+  refreshAll();
+}

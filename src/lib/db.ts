@@ -154,6 +154,53 @@ async function createSchema(sql: postgres.TransactionSql) {
   // Umumiy kassa: tushum shu yerga kiritiladi, keyin sheriklar kassasiga ko'chiriladi
   await sql`ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS is_main BOOLEAN NOT NULL DEFAULT false`;
 
+  // Xarajatlar kalendari: rejalashtirilgan xarajatlar, kimga tegishliligi va yopilishi
+  await sql`
+    CREATE TABLE IF NOT EXISTS expense_owners (
+      id SERIAL PRIMARY KEY,
+      name TEXT NOT NULL,
+      archived BOOLEAN NOT NULL DEFAULT false,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )`;
+  await sql`
+    CREATE TABLE IF NOT EXISTS expense_types (
+      id SERIAL PRIMARY KEY,
+      name TEXT NOT NULL,
+      archived BOOLEAN NOT NULL DEFAULT false,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )`;
+  await sql`
+    CREATE TABLE IF NOT EXISTS planned_expenses (
+      id SERIAL PRIMARY KEY,
+      title TEXT NOT NULL,
+      amount BIGINT NOT NULL CHECK (amount > 0),
+      owner_id INTEGER REFERENCES expense_owners(id) ON DELETE SET NULL,
+      type_id INTEGER REFERENCES expense_types(id) ON DELETE SET NULL,
+      recurrence TEXT NOT NULL DEFAULT 'once' CHECK (recurrence IN ('once', 'monthly')),
+      due_date DATE NOT NULL,
+      end_month TEXT,
+      note TEXT NOT NULL DEFAULT '',
+      created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )`;
+  await sql`
+    CREATE TABLE IF NOT EXISTS planned_expense_payments (
+      id SERIAL PRIMARY KEY,
+      plan_id INTEGER NOT NULL REFERENCES planned_expenses(id) ON DELETE CASCADE,
+      month TEXT NOT NULL,
+      amount BIGINT NOT NULL,
+      paid_on DATE NOT NULL,
+      paid_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      UNIQUE (plan_id, month)
+    )`;
+  const [calSeed] = await sql`SELECT 1 FROM app_meta WHERE key = 'calendar_seed_v1'`;
+  if (!calSeed) {
+    await sql`INSERT INTO expense_types (name) VALUES ('Ijara'), ('Oylik'), ('Kredit to''lovlari'), ('Qarzlar')`;
+    await sql`INSERT INTO expense_owners (name) VALUES ('Dilshodbek'), ('Muhammadqodir'), ('Umumiy')`;
+    await sql`INSERT INTO app_meta (key) VALUES ('calendar_seed_v1') ON CONFLICT DO NOTHING`;
+  }
+
   const [{ count: userCount }] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM users`;
   if (userCount === 0) {
     // Yangi baza: eski ma'lumotlar uchun bir martalik o'tkazmalar kerak emas

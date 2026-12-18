@@ -8,6 +8,8 @@ import { MonthlyChart } from "@/components/monthly-chart";
 import { BreakdownList } from "@/components/breakdown";
 import { PageHeader } from "@/components/page-header";
 import { KindBadge, TxAmount } from "@/components/tx-amount";
+import { CalendarWidget } from "@/components/calendar-widget";
+import { getCalendar } from "@/lib/calendar";
 
 function MoneyValue({ value, className = "" }: { value: number; className?: string }) {
   const [num] = formatMoney(value).split(" so'm");
@@ -68,8 +70,8 @@ function Stat({
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ oy?: string }> }) {
   const { oy } = await searchParams;
   const month = isValidMonth(oy) ? oy : currentMonth();
-  const { user: me } = await requirePerm((p) => p.viewAll);
-  const d = await getDashboard(month);
+  const { user: me, perms } = await requirePerm((p) => p.viewAll);
+  const [d, cal] = await Promise.all([getDashboard(month), perms.isManager ? getCalendar(month) : null]);
   const profit = d.income - d.expense;
 
   return (
@@ -122,6 +124,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           </Link>
         </div>
       </div>
+
+      {cal && <CalendarWidget cal={cal} />}
 
       <div className="grid gap-5 lg:grid-cols-3">
         <section className="card p-6 lg:col-span-2">

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { LayoutDashboard, Wallet, HandCoins, Settings, LogOut, Menu, X, PieChart, Users } from "lucide-react";
+import { LayoutDashboard, Wallet, HandCoins, Settings, LogOut, Menu, X, PieChart, Users, CalendarDays } from "lucide-react";
 import type { Perms } from "@/lib/auth";
 import { logoutAction } from "@/app/actions";
 
@@ -11,6 +11,7 @@ const NAV: { href: string; label: string; icon: typeof Wallet; show: (p: Perms) 
   { href: "/", label: "Dashboard", icon: LayoutDashboard, show: (p) => p.viewAll },
   { href: "/kassa", label: "Kassa", icon: Wallet, show: () => true },
   { href: "/kirim-chiqim", label: "Kirim-chiqim", icon: PieChart, show: (p) => p.viewAll },
+  { href: "/kalendar", label: "Kalendar", icon: CalendarDays, show: (p) => p.isManager },
   { href: "/qarzlar", label: "Qarzlar", icon: HandCoins, show: (p) => p.isManager },
   { href: "/xodimlar", label: "Xodimlar", icon: Users, show: (p) => p.manageStaff },
   { href: "/sozlamalar", label: "Sozlamalar", icon: Settings, show: () => true },
