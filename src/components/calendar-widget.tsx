@@ -3,6 +3,7 @@ import { CalendarDays, Check } from "lucide-react";
 import type { CalendarMonth } from "@/lib/calendar";
 import { formatCompact, formatMoney, monthLabel, todayISO } from "@/lib/format";
 import { dotDate } from "@/lib/kassa-params";
+import { ownerColor } from "@/lib/owner-colors";
 
 /** Dashboard uchun: oyning xarajat rejasi va kerakli tushum */
 export function CalendarWidget({ cal }: { cal: CalendarMonth }) {
@@ -45,7 +46,10 @@ export function CalendarWidget({ cal }: { cal: CalendarMonth }) {
             <ul className="mt-4 space-y-1.5 text-sm">
               {cal.byOwner.map((o) => (
                 <li key={String(o.owner_id)} className="flex justify-between gap-2">
-                  <span className="text-slate-600">{o.owner}</span>
+                  <span className="flex items-center gap-2 text-slate-600">
+                    <span className={`h-2.5 w-2.5 rounded-sm ${ownerColor(o.owner).dot}`} />
+                    {o.owner}
+                  </span>
                   <span className="tabular font-semibold">
                     {formatCompact(o.total)}
                     {o.remaining > 0 && <span className="font-normal text-amber-700"> · qoldi {formatCompact(o.remaining)}</span>}
@@ -81,7 +85,7 @@ export function CalendarWidget({ cal }: { cal: CalendarMonth }) {
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-sm font-medium">{x.title}</div>
                         <div className="text-xs text-slate-500">
-                          {x.owner}
+                          <span className={`mr-1 rounded px-1.5 py-px font-semibold ${ownerColor(x.owner).soft}`}>{x.owner}</span>
                           {x.type ? ` · ${x.type}` : ""}
                           {late && <span className="font-semibold text-red-600"> · muddati o&apos;tgan</span>}
                         </div>

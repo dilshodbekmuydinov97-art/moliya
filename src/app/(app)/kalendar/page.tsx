@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Check, Pencil, Repeat, Target } from "lucide-react";
+import { AlertTriangle, Check, Clock, Pencil, Repeat, Target } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { MonthPicker } from "@/components/month-picker";
 import { ConfirmDelete } from "@/components/confirm-delete";
@@ -10,6 +10,7 @@ import { requirePerm } from "@/lib/auth";
 import { getCalendar, listExpenseOwners, listExpenseTypes, type CalendarItem, type ExpenseStatus } from "@/lib/calendar";
 import { currentMonth, formatCompact, formatMoney, isValidMonth, monthLabel, todayISO } from "@/lib/format";
 import { dotDate } from "@/lib/kassa-params";
+import { ownerColor, type OwnerColor } from "@/lib/owner-colors";
 
 const STATUS: Record<ExpenseStatus, { label: string; chip: string; dot: string }> = {
   paid: { label: "Yopildi", chip: "bg-emerald-50 text-emerald-700", dot: "bg-emerald-500" },
@@ -17,14 +18,6 @@ const STATUS: Record<ExpenseStatus, { label: string; chip: string; dot: string }
   soon: { label: "3 kun ichida", chip: "bg-amber-50 text-amber-800", dot: "bg-amber-500" },
   upcoming: { label: "Kutilmoqda", chip: "bg-slate-100 text-slate-600", dot: "bg-slate-400" },
 };
-
-/** Kimga tegishli rangi: Dilshodbek, Muhammadqodir, Umumiy va boshqalar */
-const OWNER_COLORS = [
-  { bar: "bg-blue-500", soft: "bg-blue-50 text-blue-700", border: "border-l-blue-500" },
-  { bar: "bg-violet-500", soft: "bg-violet-50 text-violet-700", border: "border-l-violet-500" },
-  { bar: "bg-teal-500", soft: "bg-teal-50 text-teal-700", border: "border-l-teal-500" },
-  { bar: "bg-orange-500", soft: "bg-orange-50 text-orange-700", border: "border-l-orange-500" },
-];
 
 const WEEK = ["Du", "Se", "Ch", "Pa", "Ju", "Sh", "Ya"];
 
@@ -40,7 +33,7 @@ function Countdown({ item, today }: { item: CalendarItem; today: string }) {
   return <span className={`text-xs font-semibold ${d <= 3 ? "text-amber-700" : "text-slate-500"}`}>{d} kun qoldi</span>;
 }
 
-function MonthGrid({ month, items, colorOf }: { month: string; items: CalendarItem[]; colorOf: (id: number | null) => (typeof OWNER_COLORS)[number] }) {
+function MonthGrid({ month, items, colorOf }: { month: string; items: CalendarItem[]; colorOf: (id: number | null) => OwnerColor }) {
   const [y, m] = month.split("-").map(Number);
   const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
   const offset = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7; // dushanbadan boshlab
@@ -57,30 +50,51 @@ function MonthGrid({ month, items, colorOf }: { month: string; items: CalendarIt
         const iso = `${month}-${String(d).padStart(2, "0")}`;
         const dayItems = items.filter((x) => x.due === iso);
         const sum = dayItems.filter((x) => !x.payment).reduce((s, x) => s + x.amount, 0);
+        // Katak egasining rangiga bo'yaladi; bir kunda bir nechta egasi bo'lsa — rang bo'laklari
+        const hexes = [...new Set(dayItems.map((x) => colorOf(x.owner_id).hex))];
+        const filled = hexes.length > 0;
+        const bg = !filled
+          ? undefined
+          : hexes.length === 1
+            ? hexes[0]
+            : `linear-gradient(135deg, ${hexes.map((h, k) => `${h} ${(k * 100) / hexes.length}%, ${h} ${((k + 1) * 100) / hexes.length}%`).join(", ")})`;
         return (
-          <div key={i} className={`min-h-24 p-1.5 ${iso === today ? "bg-blue-50/60" : "bg-white"}`}>
+          <div
+            key={i}
+            style={bg ? { background: bg } : undefined}
+            className={`min-h-24 p-1.5 ${filled ? "text-white" : iso === today ? "bg-blue-50/60" : "bg-white"} ${
+              filled && iso === today ? "ring-4 ring-amber-300 ring-inset" : ""
+            }`}
+          >
             <div className="mb-1 flex items-center justify-between">
               <span
                 className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${
-                  iso === today ? "bg-navy text-white" : "text-slate-500"
+                  iso === today ? (filled ? "bg-white text-slate-900" : "bg-navy text-white") : filled ? "text-white" : "text-slate-500"
                 }`}
               >
                 {d}
               </span>
-              {sum > 0 && <span className="tabular text-[10px] font-bold text-slate-500">{formatCompact(sum)}</span>}
+              {sum > 0 && <span className={`tabular text-[10px] font-bold ${filled ? "text-white/80" : "text-slate-500"}`}>{formatCompact(sum)}</span>}
             </div>
             <div className="space-y-1">
-              {dayItems.map((x) => (
-                <div
-                  key={x.plan_id}
-                  title={`${x.title} · ${formatMoney(x.amount)} · ${x.owner ?? ""} · ${STATUS[x.status].label}`}
-                  className={`truncate rounded-md border-l-[3px] px-1.5 py-0.5 font-semibold ${colorOf(x.owner_id).border} ${STATUS[x.status].chip} ${
-                    x.payment ? "line-through decoration-emerald-600/50" : ""
-                  }`}
-                >
-                  {x.title}
-                </div>
-              ))}
+              {dayItems.map((x) => {
+                const Icon = x.payment ? Check : x.status === "overdue" ? AlertTriangle : x.status === "soon" ? Clock : null;
+                return (
+                  <div
+                    key={x.plan_id}
+                    title={`${x.title} · ${formatMoney(x.amount)} · ${x.owner ?? ""} · ${STATUS[x.status].label}`}
+                    className={`rounded-md bg-white/15 px-1.5 py-1 leading-tight text-white ${x.payment ? "opacity-50" : ""} ${
+                      x.status === "overdue" ? "ring-2 ring-amber-400 ring-offset-1" : ""
+                    }`}
+                  >
+                    <div className="flex items-start gap-1 font-semibold">
+                      {Icon && <Icon size={11} strokeWidth={3} className="mt-px shrink-0" />}
+                      <span className={`line-clamp-2 break-words ${x.payment ? "line-through" : ""}`}>{x.title}</span>
+                    </div>
+                    <div className="mt-0.5 overflow-hidden text-[9.5px] tracking-tight whitespace-nowrap opacity-80">{x.owner ?? "—"}</div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         );
@@ -95,10 +109,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   await requirePerm((p) => p.isManager);
   const [cal, owners, types] = await Promise.all([getCalendar(month), listExpenseOwners(), listExpenseTypes()]);
   const today = todayISO();
-  const colorOf = (id: number | null) => {
-    const i = owners.findIndex((o) => o.id === id);
-    return OWNER_COLORS[(i < 0 ? owners.length : i) % OWNER_COLORS.length];
-  };
+  const colorOf = (id: number | null) => ownerColor(owners.find((o) => o.id === id)?.name);
   const defaultDate = month === currentMonth() ? today : `${month}-01`;
   const progress = cal.needed > 0 ? Math.min(100, Math.round((cal.incomeActual / cal.needed) * 100)) : 0;
   const isPast = month < currentMonth();
@@ -180,12 +191,15 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-bold">{monthLabel(month)}</h2>
             <div className="flex flex-wrap gap-3 text-xs text-slate-500">
-              {(Object.keys(STATUS) as ExpenseStatus[]).map((k) => (
-                <span key={k} className="flex items-center gap-1.5">
-                  <span className={`h-2 w-2 rounded-full ${STATUS[k].dot}`} />
-                  {STATUS[k].label}
+              {owners.map((o) => (
+                <span key={o.id} className="flex items-center gap-1.5 font-semibold text-slate-700">
+                  <span className={`h-3 w-3 rounded ${colorOf(o.id).dot}`} />
+                  {o.name}
                 </span>
               ))}
+              <span className="flex items-center gap-1"><Check size={12} strokeWidth={3} /> yopildi</span>
+              <span className="flex items-center gap-1"><AlertTriangle size={12} /> muddati o&apos;tgan</span>
+              <span className="flex items-center gap-1"><Clock size={12} /> 3 kun ichida</span>
             </div>
           </div>
           <div className="overflow-x-auto">
