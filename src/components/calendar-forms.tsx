@@ -30,11 +30,11 @@ function Segmented({
   onChange: (v: string) => void;
 }) {
   return (
-    <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+    <div className="flex gap-2">
       {options.map((o) => (
         <label
           key={o.value}
-          className={`flex cursor-pointer items-center justify-center rounded-xl border px-1 py-2 text-center text-[13px] font-semibold break-all transition ${
+          className={`flex flex-auto cursor-pointer items-center justify-center rounded-xl border px-2 py-2.5 text-center text-xs font-semibold whitespace-nowrap transition ${
             value === o.value ? "border-navy-3 bg-blue-50 text-navy-3" : "border-slate-200 text-slate-600 hover:bg-slate-50"
           }`}
         >

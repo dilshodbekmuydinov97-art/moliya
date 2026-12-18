@@ -127,6 +127,39 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         <MonthPicker month={month} basePath="/kalendar" allowFuture />
       </PageHeader>
 
+      {/* Bir qarashda: jami xarajat, yopilgan va yana to'lash kerak */}
+      <section className="card p-5">
+        <div className="grid gap-5 sm:grid-cols-3 sm:divide-x sm:divide-slate-100">
+          <div>
+            <div className="text-sm text-slate-500">{monthLabel(month)} — jami xarajat</div>
+            <div className="tabular mt-1 text-3xl font-extrabold tracking-tight whitespace-nowrap">{formatMoney(cal.total)}</div>
+            <div className="mt-0.5 text-xs text-slate-400">{cal.items.length} ta xarajat</div>
+          </div>
+          <div className="sm:pl-5">
+            <div className="text-sm text-emerald-700">Yopildi</div>
+            <div className="tabular mt-1 text-3xl font-extrabold tracking-tight whitespace-nowrap text-emerald-600">{formatMoney(cal.paid)}</div>
+            <div className="mt-0.5 text-xs text-slate-400">{cal.items.filter((i) => i.payment).length} ta xarajat yopilgan</div>
+          </div>
+          <div className="sm:pl-5">
+            <div className="text-sm font-semibold text-amber-700">Yana to&apos;lash kerak</div>
+            <div className={`tabular mt-1 text-3xl font-extrabold tracking-tight whitespace-nowrap ${cal.remaining ? "text-amber-600" : "text-emerald-600"}`}>
+              {cal.remaining ? formatMoney(cal.remaining) : "Hammasi yopildi ✓"}
+            </div>
+            <div className="mt-0.5 text-xs text-slate-400">
+              {cal.items.filter((i) => !i.payment).length} ta xarajat qoldi
+              {cal.overdue.count > 0 && <span className="font-semibold text-red-600"> · {formatCompact(cal.overdue.amount)} muddati o&apos;tgan</span>}
+            </div>
+          </div>
+        </div>
+        <div className="mt-4 h-3 overflow-hidden rounded-full bg-amber-100">
+          <div className="h-full rounded-full bg-emerald-500" style={{ width: `${cal.total ? Math.round((cal.paid / cal.total) * 100) : 0}%` }} />
+        </div>
+        <div className="mt-1.5 flex justify-between text-xs text-slate-500">
+          <span>{cal.total ? Math.round((cal.paid / cal.total) * 100) : 0}% yopildi</span>
+          <span>{cal.total ? 100 - Math.round((cal.paid / cal.total) * 100) : 0}% qoldi</span>
+        </div>
+      </section>
+
       {/* Kerakli tushum va kimga qancha */}
       <div className="grid gap-4 lg:grid-cols-4">
         <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-navy via-navy-2 to-navy-3 p-5 text-white shadow-lg shadow-blue-950/20">
