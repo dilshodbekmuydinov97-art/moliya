@@ -19,6 +19,9 @@ const STATUS: Record<ExpenseStatus, { label: string; chip: string; dot: string }
   upcoming: { label: "Kutilmoqda", chip: "bg-slate-100 text-slate-600", dot: "bg-slate-400" },
 };
 
+/** Yopilgan xarajat rangi — och yashil */
+const PAID_HEX = "#bbf7d0";
+
 const WEEK = ["Du", "Se", "Ch", "Pa", "Ju", "Sh", "Ya"];
 
 function daysBetween(a: string, b: string) {
@@ -51,7 +54,8 @@ function MonthGrid({ month, items, colorOf }: { month: string; items: CalendarIt
         const dayItems = items.filter((x) => x.due === iso);
         const sum = dayItems.filter((x) => !x.payment).reduce((s, x) => s + x.amount, 0);
         // Katak egasining rangiga bo'yaladi; bir kunda bir nechta egasi bo'lsa — rang bo'laklari
-        const hexes = [...new Set(dayItems.map((x) => colorOf(x.owner_id).hex))];
+        const hexes = [...new Set(dayItems.map((x) => (x.payment ? PAID_HEX : colorOf(x.owner_id).hex)))];
+        const allPaid = dayItems.length > 0 && dayItems.every((x) => x.payment);
         const filled = hexes.length > 0;
         const bg = !filled
           ? undefined
@@ -62,19 +66,19 @@ function MonthGrid({ month, items, colorOf }: { month: string; items: CalendarIt
           <div
             key={i}
             style={bg ? { background: bg } : undefined}
-            className={`min-h-24 p-1.5 ${filled ? "text-white" : iso === today ? "bg-blue-50/60" : "bg-white"} ${
+            className={`min-h-24 p-1.5 ${allPaid ? "text-emerald-900" : filled ? "text-white" : iso === today ? "bg-blue-50/60" : "bg-white"} ${
               filled && iso === today ? "ring-4 ring-amber-300 ring-inset" : ""
             }`}
           >
             <div className="mb-1 flex items-center justify-between">
               <span
                 className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${
-                  iso === today ? (filled ? "bg-white text-slate-900" : "bg-navy text-white") : filled ? "text-white" : "text-slate-500"
+                  iso === today ? (filled && !allPaid ? "bg-white text-slate-900" : "bg-navy text-white") : allPaid ? "text-emerald-800" : filled ? "text-white" : "text-slate-500"
                 }`}
               >
                 {d}
               </span>
-              {sum > 0 && <span className={`tabular text-[10px] font-bold ${filled ? "text-white/80" : "text-slate-500"}`}>{formatCompact(sum)}</span>}
+              {sum > 0 && <span className={`tabular text-[10px] font-bold ${allPaid ? "text-emerald-700" : filled ? "text-white/80" : "text-slate-500"}`}>{formatCompact(sum)}</span>}
             </div>
             <div className="space-y-1">
               {dayItems.map((x) => {
@@ -83,13 +87,13 @@ function MonthGrid({ month, items, colorOf }: { month: string; items: CalendarIt
                   <div
                     key={x.plan_id}
                     title={`${x.title} · ${formatMoney(x.amount)} · ${x.owner ?? ""} · ${STATUS[x.status].label}`}
-                    className={`rounded-md bg-white/15 px-1.5 py-1 leading-tight text-white ${x.payment ? "opacity-50" : ""} ${
+                    className={`rounded-md px-1.5 py-1 leading-tight ${x.payment ? "bg-emerald-100 text-emerald-900 ring-1 ring-emerald-300" : "bg-white/15 text-white"} ${
                       x.status === "overdue" ? "ring-2 ring-amber-400 ring-offset-1" : ""
                     }`}
                   >
                     <div className="flex items-start gap-1 font-semibold">
                       {Icon && <Icon size={11} strokeWidth={3} className="mt-px shrink-0" />}
-                      <span className={`line-clamp-2 break-words ${x.payment ? "line-through" : ""}`}>{x.title}</span>
+                      <span className="line-clamp-2 break-words">{x.title}</span>
                     </div>
                     <div className="mt-0.5 overflow-hidden text-[9.5px] tracking-tight whitespace-nowrap opacity-80">{x.owner ?? "—"}</div>
                   </div>
@@ -197,7 +201,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
                   {o.name}
                 </span>
               ))}
-              <span className="flex items-center gap-1"><Check size={12} strokeWidth={3} /> yopildi</span>
+              <span className="flex items-center gap-1.5 font-semibold text-emerald-800"><span className="h-3 w-3 rounded bg-emerald-200 ring-1 ring-emerald-300" /> Yopildi</span>
               <span className="flex items-center gap-1"><AlertTriangle size={12} /> muddati o&apos;tgan</span>
               <span className="flex items-center gap-1"><Clock size={12} /> 3 kun ichida</span>
             </div>
@@ -277,8 +281,8 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
                       return (
                         <li
                           key={x.plan_id}
-                          className={`flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-l-4 border-slate-200 px-3 py-2.5 ${c.border} ${
-                            x.payment ? "bg-emerald-50/40" : x.status === "overdue" ? "bg-red-50/50" : "bg-white"
+                          className={`flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-l-4 border-slate-200 px-3 py-2.5 ${x.payment ? "border-l-emerald-400" : c.border} ${
+                            x.payment ? "bg-emerald-100/70" : x.status === "overdue" ? "bg-red-50/50" : "bg-white"
                           }`}
                         >
                           <form action={togglePlannedExpenseAction}>
@@ -298,7 +302,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
                             </button>
                           </form>
                           <div className="min-w-0 flex-1">
-                            <div className={`font-semibold ${x.payment ? "text-slate-500 line-through decoration-slate-300" : ""}`}>{x.title}</div>
+                            <div className={`font-semibold ${x.payment ? "text-emerald-900" : ""}`}>{x.title}</div>
                             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
                               <span className={`rounded-full px-2 py-px font-semibold ${c.soft}`}>{x.owner ?? "—"}</span>
                               {x.type && <span>{x.type}</span>}
