@@ -205,7 +205,7 @@ export default async function KassaPage({ searchParams }: { searchParams: Promis
                     {formatMoney(Math.abs(mainBox.balance)).replace(" so'm", "")}{" "}
                     <span className="text-sm font-semibold text-blue-200">so&apos;m</span>
                   </div>
-                  <div className="mt-1 text-xs text-blue-200">Tushum kassasi · ishlatilgan pul sheriklar kassasiga ko&apos;chiriladi</div>
+                  <div className="mt-1 text-xs text-blue-200">Tushum kassasi · ta&apos;sischilar olgan pul chiqim bo&apos;lib yoziladi</div>
                   {mainBox.pending_out > 0 && (
                     <div className="mt-2 inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2 py-0.5 text-xs font-semibold text-amber-200">
                       <Clock size={12} /> Tasdiqlanmoqda: {formatMoney(mainBox.pending_out)}

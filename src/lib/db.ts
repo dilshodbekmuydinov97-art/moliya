@@ -151,7 +151,7 @@ async function createSchema(sql: postgres.TransactionSql) {
   await sql`ALTER TABLE cash_transfers ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'approved'`;
   await sql`ALTER TABLE cash_transfers ADD COLUMN IF NOT EXISTS approved_by INTEGER REFERENCES users(id) ON DELETE SET NULL`;
   await sql`ALTER TABLE cash_transfers ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ`;
-  // Umumiy kassa: tushum shu yerga kiritiladi, keyin sheriklar kassasiga ko'chiriladi
+  // Umumiy kassa: tushum shu yerga kiritiladi, ta'sischilar olgan pul chiqim bo'lib yoziladi
   await sql`ALTER TABLE cashboxes ADD COLUMN IF NOT EXISTS is_main BOOLEAN NOT NULL DEFAULT false`;
 
   // Xarajatlar kalendari: rejalashtirilgan xarajatlar, kimga tegishliligi va yopilishi
@@ -222,19 +222,6 @@ async function createSchema(sql: postgres.TransactionSql) {
     await sql`INSERT INTO app_meta (key) VALUES ('seed_muhammadqodir') ON CONFLICT DO NOTHING`;
   }
 
-  const [{ count: boxCount }] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM cashboxes`;
-  if (boxCount === 0) {
-    const [mq] = await sql<{ id: number }[]>`
-      SELECT id FROM users WHERE name ILIKE '%qodir%' ORDER BY id LIMIT 1`;
-    const [ds] = await sql<{ id: number }[]>`
-      SELECT id FROM users WHERE name ILIKE '%dilshod%' ORDER BY id LIMIT 1`;
-    const [first] = await sql<{ id: number }[]>`
-      SELECT id FROM users WHERE id IS DISTINCT FROM ${mq?.id ?? null} ORDER BY id LIMIT 1`;
-    await sql`
-      INSERT INTO cashboxes (name, owner_id) VALUES
-        ('Dilshodbek kassasi', ${ds?.id ?? first?.id ?? null}),
-        ('Muhammadqodir kassasi', ${mq?.id ?? null})`;
-  }
   // Bir martalik: mavjud foydalanuvchilarga rol berish (egasi + sheriklar)
   const [rolesDone] = await sql`SELECT 1 FROM app_meta WHERE key = 'roles_v1'`;
   if (!rolesDone && userCount > 0) {
@@ -310,6 +297,101 @@ async function createSchema(sql: postgres.TransactionSql) {
     ];
     await sql`INSERT INTO payment_types ${sql(defaults, "name")}`;
   }
+
+  await removeFounderCashboxes(sql);
+}
+
+/**
+ * Bir martalik: Dilshodbek va Muhammadqodir (ega va sherik) kassalari yopiladi.
+ * Ularga o'tgan har bir pul Umumiy kassadan "Dilshodbek" / "Muhammadqodir" turidagi chiqim bo'ladi,
+ * ulardan qaytgan yoki ular to'lagan pul esa shu nomdagi kirim bo'ladi.
+ * Umumiy kassaning qoldig'i o'zgarmaydi — u kassada haqiqatda bor pulni ko'rsatadi.
+ */
+async function removeFounderCashboxes(sql: postgres.TransactionSql) {
+  const [done] = await sql`SELECT 1 FROM app_meta WHERE key = 'founder_boxes_v1'`;
+  if (done) return;
+  const [main] = await sql<{ id: number }[]>`SELECT id FROM cashboxes WHERE is_main ORDER BY id LIMIT 1`;
+  if (!main) return;
+  const boxes = await sql<{ id: number; name: string; owner_name: string | null }[]>`
+    SELECT k.id, k.name, u.name AS owner_name
+    FROM cashboxes k LEFT JOIN users u ON u.id = k.owner_id
+    WHERE NOT k.is_main AND (k.owner_id IS NULL OR u.role IN ('owner', 'partner'))
+    ORDER BY k.id`;
+  const [pt] = await sql<{ id: number }[]>`
+    SELECT id FROM payment_types ORDER BY (name ILIKE 'naqd%') DESC, archived, id LIMIT 1`;
+
+  const catCache = new Map<string, number>();
+  const category = async (name: string, kind: "income" | "expense") => {
+    const key = `${kind}:${name}`;
+    const cached = catCache.get(key);
+    if (cached) return cached;
+    const [found] = await sql<{ id: number }[]>`
+      SELECT id FROM categories WHERE kind = ${kind} AND lower(name) = lower(${name}) ORDER BY archived, id LIMIT 1`;
+    const id = found?.id ?? (await sql<{ id: number }[]>`
+      INSERT INTO categories (name, kind) VALUES (${name}, ${kind}) RETURNING id`)[0].id;
+    await sql`UPDATE categories SET archived = false WHERE id = ${id}`;
+    catCache.set(key, id);
+    return id;
+  };
+  // Umumiy kassada ta'sischi nomidan yozuv
+  const record = async (
+    founder: string, kind: "income" | "expense", amount: number, date: string,
+    note: string, userId: number | null, createdAt: Date,
+  ) => {
+    const cat = await category(founder, kind);
+    await sql`
+      INSERT INTO transactions (kind, amount, category_id, payment_type_id, date, note, user_id, cashbox_id, created_at)
+      VALUES (${kind}, ${amount}, ${cat}, ${pt.id}, ${date}, ${note}, ${userId}, ${main.id}, ${createdAt})`;
+  };
+
+  for (const box of boxes) {
+    const founder = box.name.replace(/\s*kassasi\s*$/i, "").trim() || box.owner_name || box.name;
+    const label = (note: string, fallback: string) => (note.trim() ? note.trim() : fallback);
+
+    // 1) Ko'chirishlar
+    const transfers = await sql<{ id: number; from_id: number; to_id: number; amount: number; date: string; note: string; created_by: number | null; created_at: Date; status: string }[]>`
+      SELECT id, from_id, to_id, amount::float8 AS amount, to_char(date, 'YYYY-MM-DD') AS date, note, created_by, created_at, status
+      FROM cash_transfers WHERE ${box.id} IN (from_id, to_id) ORDER BY id`;
+    for (const t of transfers) {
+      if (t.status === "approved") {
+        if (t.to_id === box.id) await record(founder, "expense", t.amount, t.date, label(t.note, `${founder}ga berildi`), t.created_by, t.created_at);
+        if (t.from_id === box.id) await record(founder, "income", t.amount, t.date, label(t.note, `${founder} kassaga qaytardi`), t.created_by, t.created_at);
+      }
+      const from = t.from_id === box.id ? main.id : t.from_id;
+      const to = t.to_id === box.id ? main.id : t.to_id;
+      if (from === to) await sql`DELETE FROM cash_transfers WHERE id = ${t.id}`;
+      else await sql`UPDATE cash_transfers SET from_id = ${from}, to_id = ${to} WHERE id = ${t.id}`;
+    }
+
+    // 2) Shu kassaga yozilgan kirim/chiqimlar Umumiy kassaga o'tadi va ta'sischi nomidan yopiladi
+    const txs = await sql<{ id: number; kind: "income" | "expense"; amount: number; date: string; note: string; user_id: number | null; created_at: Date }[]>`
+      SELECT id, kind, amount::float8 AS amount, to_char(date, 'YYYY-MM-DD') AS date, note, user_id, created_at
+      FROM transactions WHERE cashbox_id = ${box.id} ORDER BY id`;
+    for (const t of txs) {
+      await sql`UPDATE transactions SET cashbox_id = ${main.id} WHERE id = ${t.id}`;
+      if (t.kind === "income") await record(founder, "expense", t.amount, t.date, `${founder}da qolgan kirim: ${t.note}`, t.user_id, t.created_at);
+      else await record(founder, "income", t.amount, t.date, `${founder} o'z hisobidan to'ladi: ${t.note}`, t.user_id, t.created_at);
+    }
+
+    // 3) Qarzlar: shu kassaga olingan qarz — ta'sischiga berilgan pul, shu kassadan qaytarilgani — ta'sischi to'lagan pul
+    const debts = await sql<{ id: number; amount: number; date: string; note: string; lender: string; created_by: number | null; created_at: Date }[]>`
+      SELECT id, amount::float8 AS amount, to_char(date, 'YYYY-MM-DD') AS date, note, lender, created_by, created_at
+      FROM debts WHERE cashbox_id = ${box.id} ORDER BY id`;
+    for (const d of debts) {
+      await sql`UPDATE debts SET cashbox_id = ${main.id} WHERE id = ${d.id}`;
+      await record(founder, "expense", d.amount, d.date, `${founder}ga tushgan qarz (${d.lender}): ${d.note}`, d.created_by, d.created_at);
+    }
+    const pays = await sql<{ id: number; amount: number; date: string; note: string; created_by: number | null; created_at: Date }[]>`
+      SELECT id, amount::float8 AS amount, to_char(date, 'YYYY-MM-DD') AS date, note, created_by, created_at
+      FROM debt_payments WHERE cashbox_id = ${box.id} ORDER BY id`;
+    for (const d of pays) {
+      await sql`UPDATE debt_payments SET cashbox_id = ${main.id} WHERE id = ${d.id}`;
+      await record(founder, "income", d.amount, d.date, label(d.note, `${founder} qarzni o'z hisobidan qaytardi`), d.created_by, d.created_at);
+    }
+
+    await sql`DELETE FROM cashboxes WHERE id = ${box.id}`;
+  }
+  await sql`INSERT INTO app_meta (key) VALUES ('founder_boxes_v1') ON CONFLICT DO NOTHING`;
 }
 
 /** Jadvallar mavjudligini tekshiradi (har bir server jarayonida bir marta). */
